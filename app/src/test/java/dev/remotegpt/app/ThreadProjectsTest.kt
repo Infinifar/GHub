@@ -2,8 +2,7 @@ package dev.remotegpt.app
 
 import dev.remotegpt.client.ThreadSummary
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ThreadProjectsTest {
@@ -15,8 +14,7 @@ class ThreadProjectsTest {
         assertEquals(original.cwd, grouping.path(fork))
         assertEquals("/home/dev/.codex/worktrees/6a45/project-name", fork.cwd)
         assertEquals(original, grouping.parent(fork))
-        assertTrue(grouping.isFork(fork))
-        assertFalse(grouping.isFork(original))
+        assertNull(grouping.parent(original))
     }
 
     @Test fun `cached relationships collapse stale project cards even when the parent is not in the visible page`() {
@@ -34,7 +32,7 @@ class ThreadProjectsTest {
         assertEquals(independent.cwd, grouping.path(independent))
         assertEquals(elsewhere.cwd, grouping.path(elsewhere))
         assertEquals(fork.cwd, ThreadProjects(emptyMap(), listOf(fork)).path(fork))
-        assertFalse(grouping.isFork(independent))
+        assertNull(grouping.parent(independent))
         assertEquals(setOf(original.cwd, independent.cwd), grouping.profiles(listOf(ProjectProfile(independent.cwd)),
             listOf(original, fork, independent).groupBy(grouping::path), emptySet()).map { it.path }.toSet())
     }

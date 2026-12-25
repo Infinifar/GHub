@@ -2,18 +2,16 @@ package dev.remotegpt.app
 
 import dev.remotegpt.client.ThreadSummary
 
+internal fun ThreadSummary.forkSourceId(known: Map<String, ThreadSummary>) = forkedFromId ?: known[id]?.forkedFromId
+
 /** Project-list grouping never changes the session or workspace working directory. */
 internal class ThreadProjects(known: Map<String, ThreadSummary>, visible: List<ThreadSummary>) {
     private val sessions = known + visible.associateBy({ it.id }, { thread ->
-        val knownParent = known[thread.id]?.forkedFromId
-        if (thread.forkedFromId == null && knownParent != null) thread.copy(forkedFromId = knownParent) else thread
+        val source = thread.forkSourceId(known)
+        if (source != thread.forkedFromId) thread.copy(forkedFromId = source) else thread
     })
 
-    fun parent(thread: ThreadSummary) = parentId(thread)?.let(sessions::get)
-
-    fun isFork(thread: ThreadSummary) = parentId(thread) != null
-
-    private fun parentId(thread: ThreadSummary) = thread.forkedFromId ?: sessions[thread.id]?.forkedFromId
+    fun parent(thread: ThreadSummary) = thread.forkSourceId(sessions)?.let(sessions::get)
 
     fun path(thread: ThreadSummary): String {
         val cwd = projectPath(thread.cwd)

@@ -246,8 +246,8 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val projects = (previous.projects + paths.map { ProjectProfile(projectPath(it)) }).distinctBy { it.path }
             .filterNot { it.path in previous.hiddenProjects }
         val projectThreads = previous.projectThreads + summaries.associateBy({ it.id }, { summary ->
-            val parent = previous.projectThreads[summary.id]?.forkedFromId
-            if (summary.forkedFromId == null && parent != null) summary.copy(forkedFromId = parent) else summary
+            val source = summary.forkSourceId(previous.projectThreads)
+            if (source != summary.forkedFromId) summary.copy(forkedFromId = source) else summary
         })
         update(host) { it.copy(projects = projects, projectThreads = projectThreads) }
         if (previous.projects != projects) launchStorage { app.settings.projects(host, ui(host).projects) }

@@ -176,7 +176,7 @@ import dev.remotegpt.app.*
                             // An archived or new session closes or opens its gap instead of jumping.
                             Column(Modifier.animateContentSize(tween(Motion.EXPAND, easing = Motion.Standard))) {
                                 threads.take(4).forEachIndexed { index, thread -> key(thread.id) {
-                                    ProjectThreadRow(ws, thread, grouping, onContinue, onArchive,
+                                    ProjectThreadRow(ws, thread, onContinue, onArchive,
                                         if (index == 0) Modifier.onSizeChanged { firstHeight = it.height } else Modifier)
                                 } }
                                 if (threads.isEmpty()) Text(tr(if (ws.nextThreads != null) R.string.ui_you_can_load_earlier_sessions else R.string.ui_no_sessions_yet),
@@ -189,7 +189,7 @@ import dev.remotegpt.app.*
                 if (open && project.path in all) {
                     items(threads.drop(4), key = { "thread:${it.id}" }) {
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.EXPAND), placementSpec = tween(Motion.EXPAND, easing = Motion.Standard),
-                            fadeOutSpec = tween(Motion.SHORT))) { ProjectThreadRow(ws, it, grouping, onContinue, onArchive) }
+                            fadeOutSpec = tween(Motion.SHORT))) { ProjectThreadRow(ws, it, onContinue, onArchive) }
                     }
                 }
                 item(key = "project-actions:${project.path}") {
@@ -218,7 +218,7 @@ import dev.remotegpt.app.*
     }
 }
 
-@Composable private fun ProjectThreadRow(ws: HostWorkspace, thread: ThreadSummary, grouping: ThreadProjects, onContinue: (String) -> Unit,
+@Composable private fun ProjectThreadRow(ws: HostWorkspace, thread: ThreadSummary, onContinue: (String) -> Unit,
     onArchive: (String) -> Unit, modifier: Modifier = Modifier) {
     val unreadResult = ws.results[thread.id]?.unread == true
     val questions = ws.pendingQuestions.filter { it.request.threadId == thread.id }
@@ -236,8 +236,9 @@ import dev.remotegpt.app.*
             .padding(start = ThreadIndent, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(thread.title.ifBlank { tr(R.string.ui_new_session) }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (grouping.isFork(thread)) {
-                    val sourceTitle = grouping.parent(thread)?.title?.takeIf { it.isNotBlank() }
+                thread.forkSourceId(ws.projectThreads)?.let { sourceId ->
+                    val source = ws.threads.firstOrNull { it.id == sourceId } ?: ws.projectThreads[sourceId]
+                    val sourceTitle = source?.title?.takeIf { it.isNotBlank() }
                     Text(if (sourceTitle == null) tr(R.string.ui_forked_session) else tr(R.string.ui_forked_from, sourceTitle),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
