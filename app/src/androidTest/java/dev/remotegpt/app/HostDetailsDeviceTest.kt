@@ -1,5 +1,6 @@
 package dev.remotegpt.app
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,12 +10,14 @@ import androidx.compose.ui.unit.dp
 import dev.remotegpt.app.ui.connectionLabel
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.remotegpt.app.ui.HostDetailsScreen
 import dev.remotegpt.app.ui.WorkbenchTheme
 import dev.remotegpt.client.AccountRateLimits
 import dev.remotegpt.client.HostProfile
 import dev.remotegpt.client.RateLimitWindow
 import dev.remotegpt.client.SshEndpoint
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +51,17 @@ class HostDetailsDeviceTest {
         compose.onNodeWithText(tr(R.string.ui_primary_usage_window)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_unavailable)).assertDoesNotExist()
+        if (InstrumentationRegistry.getArguments().getString("captureScreenshot") == "true") {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val screenshot = instrumentation.uiAutomation.takeScreenshot()
+            try {
+                File(instrumentation.targetContext.filesDir, "codex-usage-limits.png").outputStream().use {
+                    screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            } finally {
+                screenshot.recycle()
+            }
+        }
     }
 
     @Test fun connectionActionsStayInSettingsAndFollowTheConnectionState() {
