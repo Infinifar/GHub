@@ -6,6 +6,7 @@ import dev.remotegpt.client.SshEndpoint
 import dev.remotegpt.client.readLimited
 import java.io.InputStream
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
