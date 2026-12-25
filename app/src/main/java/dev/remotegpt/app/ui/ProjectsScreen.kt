@@ -52,13 +52,22 @@ import dev.remotegpt.app.*
     val refresh = rememberPullToRefreshState()
     val topInset = LocalWorkbenchTopInset.current
     val topPixels = with(LocalDensity.current) { topInset.toPx() }
-    var expanded by rememberSaveable { mutableStateOf(listOfNotNull(ws.selectedProject)) }
+    val grouping = remember(ws.projectThreads, ws.threads) { ThreadProjects(ws.projectThreads, ws.threads) }
+    val threadsByProject = remember(grouping, ws.threads, ws.hiddenProjects, ws.archived) {
+        ws.threads.filter { (!it.awaitingFirstMessage || !ws.archived) && projectPath(it.cwd) !in ws.hiddenProjects }
+            .distinctBy { it.id }.groupBy(grouping::path)
+    }
+    val profiles = remember(grouping, ws.projects, threadsByProject, ws.hiddenProjects) {
+        grouping.profiles(ws.projects, threadsByProject, ws.hiddenProjects)
+    }
+    val selectedProject = ws.selectedSummary?.let(grouping::path) ?: ws.selectedProject
+    var expanded by rememberSaveable { mutableStateOf(listOfNotNull(selectedProject)) }
     var all by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var focusedProject by rememberSaveable { mutableStateOf<String?>(null) }
     // Only direct expansion requests may reveal a project. Network updates never scroll.
     var revealProject by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(ws.selectedProject) {
-        ws.selectedProject?.let { if (it !in expanded) expanded = expanded + it }
+    LaunchedEffect(selectedProject) {
+        selectedProject?.let { if (it !in expanded) expanded = expanded + it }
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) revealProject = null }
@@ -87,16 +96,15 @@ import dev.remotegpt.app.*
                     }
                 }
             }
-            if (ws.projects.isEmpty() && ws.loadingThreads) item(key = "control:syncing") {
+            if (profiles.isEmpty() && ws.loadingThreads) item(key = "control:syncing") {
                 SyncStatusRow(tr(R.string.ui_syncing_projects_and_sessions))
             }
-            if (ws.projects.isEmpty() && !ws.loadingThreads && ws.connection == ConnectionStatus.ONLINE) item(key = "control:empty") {
+            if (profiles.isEmpty() && !ws.loadingThreads && ws.connection == ConnectionStatus.ONLINE) item(key = "control:empty") {
                 EmptyPanel(WorkbenchIcons.FolderOpen, tr(R.string.ui_add_your_project), tr(R.string.ui_choose_a_remote_working_directory_to_start), tr(R.string.ui_add_project), onAdd)
             }
-            val projectEntries = ws.projects.map { project ->
-                val threads = ws.threads.filter {
-                    projectPath(it.cwd) == project.path && (!it.awaitingFirstMessage || !ws.archived)
-                }.distinctBy { it.id }.sortedWith(compareByDescending<ThreadSummary> { ws.results[it.id]?.unread == true }.thenByDescending { it.updatedAt })
+            val projectEntries = profiles.map { project ->
+                val threads = threadsByProject[project.path].orEmpty()
+                    .sortedWith(compareByDescending<ThreadSummary> { ws.results[it.id]?.unread == true }.thenByDescending { it.updatedAt })
                 project to threads
             }
             projectEntries.forEach { (project, threads) ->
@@ -168,7 +176,7 @@ import dev.remotegpt.app.*
                             // An archived or new session closes or opens its gap instead of jumping.
                             Column(Modifier.animateContentSize(tween(Motion.EXPAND, easing = Motion.Standard))) {
                                 threads.take(4).forEachIndexed { index, thread -> key(thread.id) {
-                                    ProjectThreadRow(ws, thread, onContinue, onArchive,
+                                    ProjectThreadRow(ws, thread, grouping, onContinue, onArchive,
                                         if (index == 0) Modifier.onSizeChanged { firstHeight = it.height } else Modifier)
                                 } }
                                 if (threads.isEmpty()) Text(tr(if (ws.nextThreads != null) R.string.ui_you_can_load_earlier_sessions else R.string.ui_no_sessions_yet),
@@ -181,7 +189,7 @@ import dev.remotegpt.app.*
                 if (open && project.path in all) {
                     items(threads.drop(4), key = { "thread:${it.id}" }) {
                         Box(Modifier.animateItem(fadeInSpec = tween(Motion.EXPAND), placementSpec = tween(Motion.EXPAND, easing = Motion.Standard),
-                            fadeOutSpec = tween(Motion.SHORT))) { ProjectThreadRow(ws, it, onContinue, onArchive) }
+                            fadeOutSpec = tween(Motion.SHORT))) { ProjectThreadRow(ws, it, grouping, onContinue, onArchive) }
                     }
                 }
                 item(key = "project-actions:${project.path}") {
@@ -210,7 +218,7 @@ import dev.remotegpt.app.*
     }
 }
 
-@Composable private fun ProjectThreadRow(ws: HostWorkspace, thread: ThreadSummary, onContinue: (String) -> Unit,
+@Composable private fun ProjectThreadRow(ws: HostWorkspace, thread: ThreadSummary, grouping: ThreadProjects, onContinue: (String) -> Unit,
     onArchive: (String) -> Unit, modifier: Modifier = Modifier) {
     val unreadResult = ws.results[thread.id]?.unread == true
     val questions = ws.pendingQuestions.filter { it.request.threadId == thread.id }
@@ -228,6 +236,12 @@ import dev.remotegpt.app.*
             .padding(start = ThreadIndent, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(thread.title.ifBlank { tr(R.string.ui_new_session) }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (grouping.isFork(thread)) {
+                    val sourceTitle = grouping.parent(thread)?.title?.takeIf { it.isNotBlank() }
+                    Text(if (sourceTitle == null) tr(R.string.ui_forked_session) else tr(R.string.ui_forked_from, sourceTitle),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 relativeUpdateTime(thread.updatedAt)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
