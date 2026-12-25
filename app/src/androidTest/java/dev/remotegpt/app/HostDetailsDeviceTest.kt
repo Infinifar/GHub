@@ -11,7 +11,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.remotegpt.app.ui.HostDetailsScreen
 import dev.remotegpt.app.ui.WorkbenchTheme
+import dev.remotegpt.client.AccountRateLimits
 import dev.remotegpt.client.HostProfile
+import dev.remotegpt.client.RateLimitWindow
 import dev.remotegpt.client.SshEndpoint
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -21,6 +23,32 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HostDetailsDeviceTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun remoteEnvironmentShowsLoadingUnavailableAndAccountWindows() {
+        val profile = HostProfile(name = "Development", endpoint = SshEndpoint(host = "dev.example", username = "dev"))
+        var workspace by mutableStateOf(HostWorkspace(connection = ConnectionStatus.ONLINE, account = "dev@example.com"))
+        var opened = 0
+        compose.setContent { WorkbenchTheme {
+            HostDetailsScreen(profile, workspace, {}, {}, {}, {}, onOpenEnvironment = {
+                opened++
+                workspace = workspace.copy(loadingAccountRateLimits = true)
+            })
+        } }
+        compose.onNodeWithText(tr(R.string.ui_remote_environment)).performClick()
+        compose.onNodeWithText(tr(R.string.ui_loading_usage_limits)).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, opened)
+            workspace = workspace.copy(loadingAccountRateLimits = false)
+        }
+        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertIsDisplayed()
+        compose.runOnIdle {
+            workspace = workspace.copy(accountRateLimits = AccountRateLimits(
+                RateLimitWindow(25, null, 1790000000), RateLimitWindow(0, null, 1790500000)))
+        }
+        compose.onNodeWithText(tr(R.string.ui_primary_usage_window)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertDoesNotExist()
+    }
 
     @Test fun connectionActionsStayInSettingsAndFollowTheConnectionState() {
         var workspace by mutableStateOf(HostWorkspace())
