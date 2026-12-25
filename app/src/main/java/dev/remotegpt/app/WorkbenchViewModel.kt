@@ -555,9 +555,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         if (runtimes[host] !== rt) return
         runtimes.remove(host)
         rt.ancillary?.cancel()
-        rt.rateLimitsRead?.cancel()
         renderPending.remove(host)
         resultMonitors.remove(host)?.cancel()
+        rt.rateLimitsRead?.cancel()
         rt.rpc.invalidate()
         update(host) { it.copy(attentionSyncingThreads = attentionThreads(it), stoppingTurns = emptyMap(),
             approvals = emptyList(), pendingQuestions = emptyList(), loadingHistory = false, loadingThreads = false,
@@ -1006,6 +1006,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             if (observe) observeResults(id, rt, if (background) (page.items + ws.threads.filter { ws.results[it.id]?.status == "inProgress" }).distinctBy { it.id } else page.items)
         } finally { if (!background && runtimes[id] === rt) update(id) { it.copy(loadingThreads = false) } }
     }
+
     fun refreshAccountRateLimits(host: String) {
         val rt = runtimes[host] ?: return
         if (ui(host).connection != ConnectionStatus.ONLINE || rt.rateLimitsRead?.isActive == true) return

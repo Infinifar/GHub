@@ -22,42 +22,6 @@ private class FixtureTransport(override var isOpen: Boolean = true) : MessageTra
 }
 
 class ProtocolTest {
-    @Test fun `account rate limits prefer the Codex bucket and keep its two windows`() = runTest {
-        val transport = FixtureTransport()
-        val rpc = RpcClient(transport)
-        rpc.connect()
-        val reading = async { CodexApi(rpc).accountRateLimits() }
-        yield()
-        val request = transport.sent.last()
-        assertEquals("account/rateLimits/read", request.string("method"))
-        transport.respond(request, wireJson.parseToJsonElement("""
-            {
-              "rateLimits": {"primary": {"usedPercent": 90}},
-              "rateLimitsByLimitId": {
-                "codex": {
-                  "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1790000000},
-                  "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": null}
-                }
-              }
-            }
-        """).jsonObject)
-        assertEquals(
-            AccountRateLimits(RateLimitWindow(25, 300, 1790000000), RateLimitWindow(0, 10080, null)),
-            reading.await(),
-        )
-        rpc.close()
-    }
-
-    @Test fun `legacy quota can report a single window and missing quotas remain unavailable`() {
-        fun parse(json: String) = parseAccountRateLimits(wireJson.parseToJsonElement(json).jsonObject)
-
-        assertEquals(AccountRateLimits(null, RateLimitWindow(50, null, null)),
-            parse("""{"rateLimits":{"primary":null,"secondary":{"usedPercent":50}}}"""))
-        assertNull(parse("""{"rateLimits":{"primary":{"windowDurationMins":300}}}"""))
-        assertNull(parse("""{"rateLimits":{"limitId":"another-meter","primary":{"usedPercent":25}}}"""))
-        assertNull(parse("""{"rateLimits":null,"rateLimitsByLimitId":null}"""))
-    }
-
     @Test fun `plan and execute turns carry real mode settings while ordinary turns inherit`() = runTest {
         val t = FixtureTransport(); val rpc = RpcClient(t); rpc.connect(); val api = CodexApi(rpc)
         for (mode in listOf(null, "plan", "default")) {
@@ -119,6 +83,42 @@ class ProtocolTest {
         t.respond(t.sent.last(), buildJsonObject { }); clearing.await()
         assertTrue(t.sent.none { it.string("method") == "turn/start" })
         rpc.close()
+    }
+
+    @Test fun `account rate limits prefer the Codex bucket and keep its two windows`() = runTest {
+        val transport = FixtureTransport()
+        val rpc = RpcClient(transport)
+        rpc.connect()
+        val reading = async { CodexApi(rpc).accountRateLimits() }
+        yield()
+        val request = transport.sent.last()
+        assertEquals("account/rateLimits/read", request.string("method"))
+        transport.respond(request, wireJson.parseToJsonElement("""
+            {
+              "rateLimits": {"primary": {"usedPercent": 90}},
+              "rateLimitsByLimitId": {
+                "codex": {
+                  "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1790000000},
+                  "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": null}
+                }
+              }
+            }
+        """).jsonObject)
+        assertEquals(
+            AccountRateLimits(RateLimitWindow(25, 300, 1790000000), RateLimitWindow(0, 10080, null)),
+            reading.await(),
+        )
+        rpc.close()
+    }
+
+    @Test fun `legacy quota can report a single window and missing quotas remain unavailable`() {
+        fun parse(json: String) = parseAccountRateLimits(wireJson.parseToJsonElement(json).jsonObject)
+
+        assertEquals(AccountRateLimits(null, RateLimitWindow(50, null, null)),
+            parse("""{"rateLimits":{"primary":null,"secondary":{"usedPercent":50}}}"""))
+        assertNull(parse("""{"rateLimits":{"primary":{"windowDurationMins":300}}}"""))
+        assertNull(parse("""{"rateLimits":{"limitId":"another-meter","primary":{"usedPercent":25}}}"""))
+        assertNull(parse("""{"rateLimits":null,"rateLimitsByLimitId":null}"""))
     }
 
     @Test fun `traffic sizes match UTF8 without exposing message contents`() = runTest {
