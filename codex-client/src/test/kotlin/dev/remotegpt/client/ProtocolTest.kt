@@ -22,6 +22,38 @@ private class FixtureTransport(override var isOpen: Boolean = true) : MessageTra
 }
 
 class ProtocolTest {
+    @Test fun `a thread writer conflict leaves the shared connection usable`() = runTest {
+        val transport = FixtureTransport()
+        val rpc = RpcClient(transport)
+        rpc.connect()
+        val api = CodexApi(rpc)
+        val restore = async { runCatching { api.resumeOrReadEmpty("locked-thread") } }
+        yield()
+        val request = transport.sent.last()
+        assertEquals("thread/resume", request.string("method"))
+        transport.incoming(jsonObject("id" to request["id"], "error" to buildJsonObject {
+            put("code", -32603)
+            put("message", "failed to resume thread: thread-store conflict: thread locked-thread already has an active writer")
+        }).toString())
+        assertTrue(assertIs<RpcException>(restore.await().exceptionOrNull()).isThreadWriterConflict())
+        assertTrue(rpc.isConnected)
+        assertEquals(1, transport.sent.count { it.string("method")?.startsWith("thread/") == true })
+
+        val other = async { api.read("another-thread") }
+        yield()
+        transport.respond(transport.sent.last(), buildJsonObject { put("threadId", "another-thread") })
+        assertEquals("another-thread", other.await().string("threadId"))
+        rpc.close()
+    }
+
+    @Test fun `writer errors are recognized without matching unrelated RPC failures`() {
+        assertTrue(RpcException(-32600, "thread a-123 already has an active writer", "thread/resume").isThreadWriterConflict())
+        assertTrue(RpcException(-32603, "thread-store conflict: the writer already holds this lease", "turn/start").isThreadWriterConflict())
+        assertFalse(RpcException(-32603, "thread-store conflict: stale metadata revision", "thread/name/set").isThreadWriterConflict())
+        assertFalse(RpcException(-32603, "thread a-123 already has an active writer", "initialize").isThreadWriterConflict())
+        assertFalse(RpcException(-32600, "no rollout found for thread id a-123", "thread/resume").isThreadWriterConflict())
+    }
+
     @Test fun `plan and execute turns carry real mode settings while ordinary turns inherit`() = runTest {
         val t = FixtureTransport(); val rpc = RpcClient(t); rpc.connect(); val api = CodexApi(rpc)
         for (mode in listOf(null, "plan", "default")) {

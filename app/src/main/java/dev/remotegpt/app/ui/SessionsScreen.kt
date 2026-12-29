@@ -225,7 +225,12 @@ import dev.remotegpt.client.*
             if (problem != null) Spacer(Modifier.height(LocalWorkbenchTopInset.current))
             if (problem != null) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (problem.unavailable) tr(R.string.ui_session_not_found_on_server) else tr(R.string.ui_could_not_restore_session), style = MaterialTheme.typography.titleMedium)
+                    val title = when {
+                        problem.writerConflict -> R.string.ui_session_active_on_another_client
+                        problem.unavailable -> R.string.ui_session_not_found_on_server
+                        else -> R.string.ui_could_not_restore_session
+                    }
+                    Text(tr(title), style = MaterialTheme.typography.titleMedium)
                     Text(problem.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { vm.refreshConversation() }, enabled = ws.connection == ConnectionStatus.ONLINE && !ws.loadingHistory) {

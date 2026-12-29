@@ -1,5 +1,7 @@
 package dev.remotegpt.client
 
+import java.io.InputStream
+
 /** Fixed diagnostic categories: never include server messages, addresses or credentials. */
 enum class ClientErrorCode {
     INVALID_SSH_ENDPOINT,
@@ -31,8 +33,55 @@ class EventBacklog : Exception("Client event backlog exceeded; resynchronizing s
 class ProxyClosed(val code: Int, val remote: Boolean, val heartbeat: Boolean) : Exception("Proxy WebSocket closed ($code)")
 class HostKeyRejected : Exception("Host key fingerprint was not trusted.")
 class DaemonNotRunning : Exception("Codex App Server daemon is not running.")
+class SharedSocketUnavailable : Exception("The Codex App Server control socket is missing or refused the connection.")
+class SharedSocketInUse : Exception("The Codex App Server control socket is already in use.")
 class RemoteCommandFailed : Exception("Remote Codex command exited with an error.")
 class RemoteCommandTimeout : Exception("Remote Codex command timed out.")
+
+internal enum class SharedSocketFailure {
+    UNAVAILABLE, IN_USE;
+
+    fun exception(): Exception = when (this) {
+        UNAVAILABLE -> SharedSocketUnavailable()
+        IN_USE -> SharedSocketInUse()
+    }
+}
+
+/** Drain the SSH stream while retaining only fixed categories and the current bounded line. */
+internal fun drainSocketDiagnostics(input: InputStream, classify: Boolean = true): SharedSocketFailure? {
+    val buffer = ByteArray(4096)
+    val line = if (classify) StringBuilder() else null
+    var connectingToSocket = false
+    var failure: SharedSocketFailure? = null
+
+    fun finishLine() {
+        val text = line?.toString()?.trim().orEmpty()
+        when {
+            text.contains("app-server control socket is already in use", ignoreCase = true) ->
+                failure = SharedSocketFailure.IN_USE
+            text.contains("failed to connect to socket", ignoreCase = true) ->
+                connectingToSocket = true
+            connectingToSocket && failure == null &&
+                (text.startsWith("No such file or directory (os error 2)", ignoreCase = true) ||
+                    text.startsWith("Connection refused (os error ", ignoreCase = true)) ->
+                failure = SharedSocketFailure.UNAVAILABLE
+        }
+        line?.setLength(0)
+    }
+
+    while (true) {
+        val size = input.read(buffer)
+        if (size < 0) break
+        if (line == null) continue
+        for (index in 0 until size) {
+            val char = (buffer[index].toInt() and 0xff).toChar()
+            if (char == '\n') finishLine()
+            else if (line.length < 2048) line.append(char)
+        }
+    }
+    if (!line.isNullOrEmpty()) finishLine()
+    return failure
+}
 
 fun connectionDiagnostic(error: Throwable?): String {
     val causes = generateSequence(error) { it.cause }.take(8).toList()
@@ -41,6 +90,8 @@ fun connectionDiagnostic(error: Throwable?): String {
         causes.any { it is EventBacklog } -> "event_backlog"
         causes.any { it is HostKeyRejected } -> "host_key_rejected"
         causes.any { it is UnsupportedServer } -> "incompatible_version"
+        causes.any { it is SharedSocketInUse } -> "shared_socket_in_use"
+        causes.any { it is SharedSocketUnavailable } -> "shared_socket_unavailable"
         causes.any { it is DaemonNotRunning } -> "daemon_not_running"
         causes.any { it.javaClass.simpleName == "UserAuthException" } -> "ssh_authentication"
         proxy != null -> "websocket_close code=${proxy.code} remote=${proxy.remote} heartbeat=${proxy.heartbeat}"

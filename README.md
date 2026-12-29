@@ -38,17 +38,13 @@ GHub 通过 SSH 连接 Linux 开发机，让你在手机上查看会话、发送
 需要 Android 10 或更新版本，以及可通过 SSH 访问、已安装 Codex CLI **0.164.0 或更新的 0.x 版本**的 Linux 主机。
 
 1. 从 [Releases](https://github.com/iawnix/GHub/releases/latest) 下载并安装 `ghub.apk`。
-2. 在开发机完成 Codex 登录或模型提供方配置，启动 App Server：
-
-   ```sh
-   codex app-server daemon bootstrap
-   codex app-server daemon version
-   ```
-
+2. 在开发机完成 Codex 登录或模型提供方配置。
 3. 在 GHub 的「设置 → 服务器」中添加 SSH 连接，核对主机指纹后连接。
 4. 选择项目，打开已有会话或新建会话。
 
-电脑端使用 `codex --remote unix://` 连接同一用户的默认 daemon，即可与手机接续同一会话。多级跳板、Codex 路径和连接排障见[使用指南](docs/getting-started.md)。
+服务 Socket 路径留空时，GHub 连接当前持有默认共享 Socket 的 App Server。ChatGPT 桌面端与 Codex daemon 在同一远端用户下默认共用 `~/.codex`。如果默认 Socket 不可用，GHub 会引导你运行 `codex app-server daemon bootstrap`，完成后重新连接。`codex app-server daemon version` 可用于查看版本和排障。
+
+在开发机运行 `codex --remote unix://` 也可连接默认共享 Socket。多级跳板、自定义 Socket 和连接排障见[使用指南](docs/getting-started.md)。
 
 ## 工作方式
 
@@ -56,8 +52,9 @@ GHub 通过 SSH 连接 Linux 开发机，让你在手机上查看会话、发送
 flowchart LR
     app["GHub · Android"] --> ssh["SSH"]
     ssh --> proxy["codex app-server proxy"]
-    proxy --> daemon["App Server daemon"]
-    cli["Codex CLI"] --> daemon
+    proxy --> server["共享 App Server"]
+    cli["Codex CLI"] --> server
+    desktop["ChatGPT 桌面端"] --> server
     ssh --> files["SFTP 文件操作"]
     ssh --> terminal["PTY 交互终端"]
 ```

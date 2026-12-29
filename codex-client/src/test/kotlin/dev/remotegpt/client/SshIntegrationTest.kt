@@ -34,6 +34,17 @@ class SshIntegrationTest {
         }
     }
 
+    @Test fun `missing custom control socket remains distinguishable after SSH proxy exits`() = runBlocking {
+        val (profile, prompts) = fixture()
+        val socketPath = File(System.getenv("SSH_FIXTURE_ROOT"), "missing ' control.sock").path
+        SshConnection.connect(profile.copy(socketPath = socketPath), prompts).use { ssh ->
+            RpcClient(ProxyTransport(ssh)).use { rpc ->
+                assertFailsWith<SharedSocketUnavailable> { rpc.connect() }
+            }
+        }
+        Unit
+    }
+
     @Test fun `SFTP uploads downloads and refuses conflicting edits`() = runBlocking {
         val (profile, prompts) = fixture()
         SshConnection.connect(profile, prompts).use { ssh ->

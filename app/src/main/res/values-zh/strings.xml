@@ -41,8 +41,6 @@
     <string name="ui_save_failed" formatted="false">保存失败</string>
     <string name="ui_unknown" formatted="false">未知</string>
     <string name="ui_unsupported_cli_version_the_minimum_is_the">CLI 版本不受支持：%1$s。最低兼容基线为 %2$s，不会自动升级或降级远端。</string>
-    <string name="ui_app_server_did_not_report_a_version">App Server 未报告版本。最低兼容基线为 %1$s，不会自动升级或降级远端。</string>
-    <string name="ui_unsupported_app_server_version_the_minimum_is">App Server 版本不受支持：%1$s。最低兼容基线为 %2$s，不会自动升级或降级远端。</string>
     <string name="ui_the_socket_did_not_report_a_supported">所连接的 Socket 未报告可识别的兼容 App Server 版本：%1$s。最低兼容基线为 %2$s。</string>
     <string name="ui_custom_model_provider" formatted="false">自定义模型提供方</string>
     <string name="ui_run_codex_login_on_the_server_first" formatted="false">请先在远端运行 codex login</string>
@@ -185,7 +183,7 @@
     <string name="ui_executable_path" formatted="false">可执行文件路径</string>
     <string name="ui_default_working_directory" formatted="false">默认工作目录</string>
     <string name="ui_service_socket_path_optional" formatted="false">服务 Socket 路径（可选）</string>
-    <string name="ui_leave_empty_to_use_the_default_shared" formatted="false">留空使用官方默认共享服务。</string>
+    <string name="ui_leave_empty_to_use_the_default_shared" formatted="false">留空使用默认共享 Socket。同一远端用户下，ChatGPT 桌面端与 Codex daemon 共用 ~/.codex。</string>
     <string name="ui_credentials_are_encrypted_on_this_device_host" formatted="false">凭据在本机加密保存，不会上传到其他服务。主机指纹将在连接时核对。</string>
     <string name="ui_delete_server_connection" formatted="false">删除此服务器配置</string>
     <string name="ui_delete_server_connection_160" formatted="false">删除服务器配置？</string>
@@ -409,7 +407,7 @@
     <string name="ui_rename_project" formatted="false">重命名项目</string>
     <string name="ui_project_name" formatted="false">项目名称</string>
     <string name="ui_set_up_the_official_daemon" formatted="false">配置官方常驻服务</string>
-    <string name="ui_this_runs_codex_app_server_daemon_bootstrap" formatted="false">将在当前主机运行 codex app-server daemon bootstrap，安装官方服务管理配置。不会升级 Codex，也不会停止已有任务。</string>
+    <string name="ui_this_runs_codex_app_server_daemon_bootstrap" formatted="false">GHub 会再次检查默认共享 Socket。如果没有 App Server 监听，将运行 codex app-server daemon bootstrap，随后重新连接。</string>
     <string name="ui_set_up_and_connect" formatted="false">配置并连接</string>
     <string name="ui_image_preview" formatted="false">图片预览</string>
     <string name="ui_remote_image_preview" formatted="false">远端图片预览</string>
@@ -432,6 +430,8 @@
     <string name="ui_model_default">模型默认</string>
     <string name="ui_uncertain_delivery">发送状态待确认，请核对会话历史，不要重复发送。</string>
     <string name="ui_thread_unavailable_detail">远端找不到此会话，可能创建未完成或记录已失效。手机上的草稿和缓存仍保留。</string>
+    <string name="ui_session_active_on_another_client">会话正在其他客户端使用</string>
+    <string name="ui_thread_active_writer">该会话正在电脑端或其他客户端运行，请等它结束或关闭后再试。</string>
     <string name="task_running">运行中</string>
     <string name="task_completed">已完成</string>
     <string name="task_failed">执行失败</string>
@@ -621,7 +621,9 @@
     <string name="ui_copy_too_long">内容过长，无法直接复制到剪贴板。</string>
     <string name="ui_unsupported_timeline_item">此类型暂未完整显示：%1$s</string>
     <string name="ui_host_key_rejected_error">主机指纹未获确认，请核对后手动连接。</string>
-    <string name="ui_daemon_not_running_error">官方 App Server 尚未运行，可以在主机设置中配置常驻服务。</string>
+    <string name="ui_daemon_not_running_error">默认共享 Socket 上没有 App Server 正在监听。设置后台服务后即可连接。</string>
+    <string name="ui_shared_socket_unavailable">无法连接配置的 App Server Socket。请检查路径并确认对应的 App Server 已启动，然后重试。</string>
+    <string name="ui_shared_socket_in_use">已有其他 App Server 占用共享 Socket，GHub 暂时无法连接。请等该服务就绪后重试。</string>
     <string name="ui_remote_command_failed_error">远端命令失败，请检查 Codex 可执行文件路径和服务状态。</string>
     <string name="ui_remote_command_timeout_error">远端命令超时，正在重新检查连接。</string>
     <string name="ui_proxy_connect_failed_error">无法连接官方 App Server proxy，请检查服务状态和版本。</string>
