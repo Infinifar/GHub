@@ -90,7 +90,7 @@ class WorkbenchDeviceTest {
             compose.waitUntil(5_000) { compose.onAllNodesWithText(savedNotice).fetchSemanticsNodes().isEmpty() }
             compose.onNode(overview).performClick()
             compose.onNodeWithText(tr(R.string.ui_delete_server_connection)).performScrollTo().assertIsDisplayed()
-                .assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { click -> assertTrue(click()) }
+                .assertIsEnabled().performClick()
             compose.onNodeWithText(tr(R.string.ui_delete_server_connection_160)).assertIsDisplayed()
             compose.onNodeWithText(tr(R.string.ui_delete)).assertIsDisplayed().performClick()
             compose.waitUntil { vm.state.value.profiles.none { it.id == secondary.id } }
