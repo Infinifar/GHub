@@ -83,28 +83,39 @@ object Timeline {
                 val id = turn.string("id")
                 var items = state.items.map { if (it.turnId == id) it.copy(complete = true) else it }
                 turn.array("items").forEach { raw -> items = upsert(items, parseItem(raw.jsonObject, id.orEmpty(), true)) }
+                val completedKeys = items.filter { it.complete }.mapTo(hashSetOf()) { it.identityKey }
+                val indices = if (state.streamingSummaryIndices.isEmpty()) state.streamingSummaryIndices
+                else state.streamingSummaryIndices.filterKeys { it !in completedKeys }
                 // An older turn finishing must not clear a newer active turn.
-                if (state.activeTurn != null && state.activeTurn != id) state.copy(items = items)
+                if (state.activeTurn != null && state.activeTurn != id) state.copy(items = items, streamingSummaryIndices = indices)
                 else state.copy(items = items, activeTurn = null, status = turn.string("status") ?: "completed",
-                    stateRevision = state.stateRevision + 1)
+                    stateRevision = state.stateRevision + 1, streamingSummaryIndices = indices)
             }
             "thread/status/changed" -> state.copy(status = params.obj("status").string("type") ?: state.status,
                 stateRevision = state.stateRevision + 1)
-            "item/started", "item/completed" -> state.copy(items = upsert(state.items,
-                parseItem(params.obj("item"), params.string("turnId").orEmpty(), method == "item/completed")))
+            "item/started", "item/completed" -> {
+                val parsed = parseItem(params.obj("item"), params.string("turnId").orEmpty(), method == "item/completed")
+                val indices = if (method == "item/completed" && parsed.identityKey in state.streamingSummaryIndices) {
+                    state.streamingSummaryIndices - parsed.identityKey
+                } else state.streamingSummaryIndices
+                state.copy(items = upsert(state.items, parsed), streamingSummaryIndices = indices)
+            }
             "item/reasoning/summaryPartAdded" -> {
                 val id = params.string("itemId") ?: return state
                 val turn = params.string("turnId").orEmpty()
                 val summaryIndex = (params["summaryIndex"] as? JsonPrimitive)?.intOrNull
                 val current = state.items.firstOrNull { it.id == id && it.turnId == turn }
-                    ?: TimelineItem(id, turn, "reasoning", "").also { it.streamingSummaryIndex = summaryIndex }
+                    ?: TimelineItem(id, turn, "reasoning", "")
                 if (current.complete) state else {
+                    val previousIndex = state.streamingSummaryIndices[current.identityKey]
                     val needsNewline = summaryIndex != null && summaryIndex > 0 &&
-                        current.streamingSummaryIndex != summaryIndex &&
+                        previousIndex != summaryIndex &&
                         current.text.isNotEmpty() && !current.text.endsWith('\n')
-                    val updated = (if (needsNewline) current.copy(text = current.text + "\n") else current)
-                        .also { it.streamingSummaryIndex = summaryIndex ?: current.streamingSummaryIndex }
-                    state.copy(items = upsert(state.items, updated))
+                    val updated = if (needsNewline) current.copy(text = current.text + "\n") else current
+                    val nextIndex = summaryIndex ?: previousIndex
+                    val indices = if (nextIndex != null) state.streamingSummaryIndices + (updated.identityKey to nextIndex)
+                    else state.streamingSummaryIndices
+                    state.copy(items = upsert(state.items, updated), streamingSummaryIndices = indices)
                 }
             }
             "item/agentMessage/delta", "item/commandExecution/outputDelta", "item/plan/delta", "item/reasoning/summaryTextDelta" -> {
@@ -120,14 +131,17 @@ object Timeline {
                 val current = state.items.firstOrNull { it.id == id && it.turnId == turn }
                     ?: TimelineItem(id, turn, kind, "",
                         commandExecution = if (kind == "commandExecution") CommandExecutionDetails() else null)
-                        .also { it.streamingSummaryIndex = summaryIndex }
                 if (current.complete) state else {
+                    val previousIndex = state.streamingSummaryIndices[current.identityKey]
                     val separator = if (kind == "reasoning" && summaryIndex != null &&
-                        current.streamingSummaryIndex != null && summaryIndex != current.streamingSummaryIndex &&
+                        previousIndex != null && summaryIndex != previousIndex &&
                         current.text.isNotEmpty() && !current.text.endsWith('\n')) "\n" else ""
                     val updated = current.copy(text = current.text + separator + params.string("delta").orEmpty())
-                        .also { it.streamingSummaryIndex = summaryIndex ?: current.streamingSummaryIndex }
-                    state.copy(items = upsert(state.items, updated))
+                    val nextIndex = summaryIndex ?: previousIndex
+                    val indices = if (kind == "reasoning" && nextIndex != null) {
+                        state.streamingSummaryIndices + (updated.identityKey to nextIndex)
+                    } else state.streamingSummaryIndices
+                    state.copy(items = upsert(state.items, updated), streamingSummaryIndices = indices)
                 }
             }
             else -> state

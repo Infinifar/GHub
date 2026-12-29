@@ -94,6 +94,10 @@ class HostEditorViewModel(private val saved: SavedStateHandle) : ViewModel() {
         saved[PROFILE] = wireJson.encodeToString(value)
     }
 
+    fun skipCredentialLoad() {
+        loading = false
+    }
+
     suspend fun loadCredentials(read: suspend (String) -> Credential) {
         if (loaded) return
         val current = profile ?: return

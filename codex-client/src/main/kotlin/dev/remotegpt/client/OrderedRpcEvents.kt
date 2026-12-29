@@ -12,11 +12,16 @@ internal class OrderedRpcEvents(private val overflow: () -> Unit) {
     private val queue = ArrayDeque<Entry>()
     private var characters = 0
     private var ended = false
+    private var started = false
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var scope: CoroutineScope? = null
 
-    init {
-        scope.launch {
+    private fun ensureStartedLocked() {
+        if (started || ended) return
+        started = true
+        val consumerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = consumerScope
+        consumerScope.launch {
             for (ignored in wake) {
                 // A short batch window reduces rendering and cache writes during streaming.
                 // All non-text events remain in their original position, including approvals.
@@ -24,7 +29,7 @@ internal class OrderedRpcEvents(private val overflow: () -> Unit) {
                 val batch = synchronized(lock) {
                     buildList {
                         var size = 0
-                        while (queue.isNotEmpty() && this.size < 128 && size < 262_144) {
+                        while (queue.isNotEmpty() && this.size < 128 && (isEmpty() || size < 262_144)) {
                             val entry = queue.removeFirst()
                             characters -= entry.size
                             size += entry.size
@@ -41,7 +46,10 @@ internal class OrderedRpcEvents(private val overflow: () -> Unit) {
     fun offer(event: RpcEvent, size: Int) {
         val full = synchronized(lock) {
             if (ended) return
-            if (characters + size > 2_097_152) true else {
+            // Allow a single oversized event when the queue is empty so one large diff
+            // or tool output cannot trigger an endless EventBacklog reconnect loop.
+            if (queue.isNotEmpty() && characters + size > 2_097_152) true else {
+                ensureStartedLocked()
                 val last = queue.lastOrNull()
                 val merged = last?.let { merge(it.event, event) }
                 if (merged != null && last.size + size <= 262_144) {
@@ -60,9 +68,12 @@ internal class OrderedRpcEvents(private val overflow: () -> Unit) {
     }
 
     fun close(reason: Throwable?) {
-        synchronized(lock) { ended = true; queue.clear(); characters = 0 }
+        val consumerScope = synchronized(lock) {
+            ended = true; queue.clear(); characters = 0
+            scope.also { scope = null }
+        }
         wake.close()
-        scope.cancel()
+        consumerScope?.cancel()
         // RpcClient retains the reason even if the output channel has no room.
         output.trySend(RpcEvent.Disconnected(reason))
         output.close()

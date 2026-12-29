@@ -22,6 +22,7 @@ enum class ClientErrorCode {
     TEXT_EXCEEDS_SAVE_LIMIT,
     PREVIEW_TOO_LARGE,
     REPEATED_MODEL_CURSOR,
+    OUTPUT_LIMIT_EXCEEDED,
 }
 
 class ClientArgumentException(val code: ClientErrorCode, message: String) : IllegalArgumentException(message)

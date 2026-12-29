@@ -40,6 +40,7 @@ import dev.remotegpt.client.*
     onAnswer: (Map<String, List<String>>) -> Unit,
 ) {
     val questions = remember(pending.request) { pending.request.userQuestions }.orEmpty()
+    if (questions.any { it.isSecret }) SecureScreenEffect()
     // Secret answers stay in memory only; they must not enter saved instance state.
     val answers = remember(pending.request.key) { mutableStateMapOf<String, String>() }
     WorkbenchSurface(Modifier.fillMaxWidth()) {
@@ -86,12 +87,23 @@ import dev.remotegpt.client.*
                 QuestionOption(tr(R.string.ui_question_other), "", other.value, enabled) { other.value = true }
             }
         }
-        if (freeText) OutlinedTextField(value = custom.value, onValueChange = { custom.value = it },
-            modifier = Modifier.fillMaxWidth(), enabled = enabled,
-            label = { Text(tr(R.string.ui_question_answer)) },
-            visualTransformation = if (question.isSecret) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = if (question.isSecret) KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false) else KeyboardOptions.Default,
-        )
+        if (freeText) {
+            var secretVisible by remember { mutableStateOf(false) }
+            OutlinedTextField(
+                value = custom.value,
+                onValueChange = { custom.value = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                label = { Text(tr(R.string.ui_question_answer)) },
+                visualTransformation = if (question.isSecret && !secretVisible) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = if (question.isSecret) KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false) else KeyboardOptions.Default,
+                trailingIcon = if (question.isSecret) ({
+                    TextButton(onClick = { secretVisible = !secretVisible }, enabled = enabled) {
+                        Text(tr(if (secretVisible) R.string.ui_hide_secret else R.string.ui_show_secret), style = MaterialTheme.typography.labelSmall)
+                    }
+                }) else null,
+            )
+        }
     }
 }
 

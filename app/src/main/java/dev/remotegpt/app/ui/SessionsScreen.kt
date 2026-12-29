@@ -162,7 +162,8 @@ import dev.remotegpt.client.*
             if (followingLatest && !userScrolling && !listState.isScrollInProgress &&
                 layout.totalItemsCount > 0 && listState.canScrollForward) {
                 try {
-                    coroutineScope { listState.scrollToItem(layout.totalItemsCount - 1) }
+                    // Scroll to the true bottom of tall streaming items rather than their top edge.
+                    coroutineScope { listState.scrollToItem(layout.totalItemsCount - 1, Int.MAX_VALUE) }
                 } catch (cancelled: CancellationException) {
                     // A user gesture may cancel this scroll mutation. Keep the
                     // observer alive, but propagate disposal of the screen.
@@ -207,7 +208,8 @@ import dev.remotegpt.client.*
         onStatus = { vm.changeGoal(thread, status = it) }, onClear = { vm.changeGoal(thread, clear = true) },
     )
     val showEmpty = problem == null && timeline.isEmpty() && !ws.loadingHistory && ws.connection == ConnectionStatus.ONLINE
-    val firstPendingIndex = (if (state.conversation?.nextCursor != null) 1 else 0) + (if (showEmpty) 1 else 0) + rows.size
+    val showSyncing = ws.loadingHistory && timeline.isEmpty()
+    val firstPendingIndex = (if (state.conversation?.nextCursor != null) 1 else 0) + (if (showSyncing) 1 else 0) + (if (showEmpty) 1 else 0) + rows.size
     val blockingQuestions = questions.count { it.request.isBlocking }
     val pendingInView by remember(listState) {
         derivedStateOf {
@@ -279,7 +281,7 @@ import dev.remotegpt.client.*
                         permissions = ws.permissions[thread] ?: PermissionSettings(), onPermissions = { vm.showPermissionEditor() },
                         onEffort = vm::selectEffort, onReloadModels = { vm.reloadModels() },
                         online = ws.connection == ConnectionStatus.ONLINE && problem == null && !ws.loadingHistory, archived = archived,
-                        onText = vm::draftText, onRemoveAttachment = vm::removeAttachment, onModel = vm::selectModel,
+                        onText = vm::draftText, onRemoveAttachment = vm::removeAttachment, onRetryAttachment = vm::retryAttachment, onModel = vm::selectModel,
                         onImage = onImage, onFile = onFile, onCamera = onCamera, onSend = {
                             userScrolling = false; followingLatest = true
                             if (draft.edit != null) vm.resendInterruptedInput() else vm.send()
@@ -368,7 +370,7 @@ import dev.remotegpt.client.*
             permissionLabel = permissionSummaryText(ws.permissions[thread] ?: PermissionSettings()),
             onRefresh = { onOptionsChange(false); vm.refreshConversation() },
             onRename = { onOptionsChange(false); rename = true },
-            onArchive = { onOptionsChange(false); vm.archive(thread, !archived) },
+            onArchive = { onOptionsChange(false); vm.archive(thread, !archived, allowUndo = !archived) },
         )
     }
 
@@ -410,7 +412,7 @@ import dev.remotegpt.client.*
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                                 Text(preview(item), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                if (item.input.attachments.isNotEmpty()) Text(tr(R.string.ui_queue_attachments, item.input.attachments.size),
+                                if (item.input.attachments.isNotEmpty()) Text(trq(R.plurals.ui_queue_attachments_count, item.input.attachments.size),
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 item.error?.let { error ->
                                     Text(error, maxLines = 2, overflow = TextOverflow.Ellipsis,

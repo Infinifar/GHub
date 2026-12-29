@@ -89,8 +89,8 @@ ANDROID_SERIAL=emulator-5556 python3 scripts/release_device_check.py
 
 | 任务 | 环境与内容 |
 |---|---|
-| `build` | JVM 单元测试、Lint、Debug 和 instrumentation APK 构建 |
-| `device` | API 29、35、36 模拟器上的常规设备回归 |
+| `build` | JVM 单元测试、隔离 SSH/SFTP/PTY 集成测试、Lint、Debug 和 instrumentation APK 构建 |
+| `device` | API 29、35 模拟器上的常规设备回归 |
 | `release-device` | API 35 上的精简 Release、临时 SSH 与界面检查 |
 | `release` | 发布标签触发；前述检查通过后构建签名 APK、验证签名并上传附件 |
 
