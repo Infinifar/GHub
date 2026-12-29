@@ -1,6 +1,9 @@
 package dev.remotegpt.app
 
 import android.graphics.Bitmap
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +21,10 @@ import dev.remotegpt.client.HostProfile
 import dev.remotegpt.client.RateLimitWindow
 import dev.remotegpt.client.SshEndpoint
 import java.io.File
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.util.Date
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -28,28 +35,48 @@ class HostDetailsDeviceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun remoteEnvironmentShowsLoadingUnavailableAndAccountWindows() {
-        val profile = HostProfile(name = "Development", endpoint = SshEndpoint(host = "dev.example", username = "dev"))
-        var workspace by mutableStateOf(HostWorkspace(connection = ConnectionStatus.ONLINE, account = "dev@example.com"))
-        var opened = 0
+        val development = HostProfile(name = "Development", endpoint = SshEndpoint(host = "dev.example", username = "dev"))
+        val staging = HostProfile(name = "Staging", endpoint = SshEndpoint(host = "staging.example", username = "dev"))
+        var profile by mutableStateOf(development)
+        var workspaces by mutableStateOf(mapOf(development.id to HostWorkspace(connection = ConnectionStatus.ONLINE),
+            staging.id to HostWorkspace(connection = ConnectionStatus.ONLINE,
+                accountRateLimits = AccountRateLimits(RateLimitWindow(80, null, null), null))))
+        val opened = mutableListOf<String>()
+        fun updateDevelopment(change: (HostWorkspace) -> HostWorkspace) {
+            workspaces = workspaces + (development.id to change(workspaces.getValue(development.id)))
+        }
         compose.setContent { WorkbenchTheme {
-            HostDetailsScreen(profile, workspace, {}, {}, {}, {}, onOpenEnvironment = {
-                opened++
-                workspace = workspace.copy(loadingAccountRateLimits = true)
+            HostDetailsScreen(profile, workspaces.getValue(profile.id), {}, {}, {}, {}, onOpenEnvironment = {
+                opened += profile.id
+                if (profile.id == development.id) updateDevelopment { it.copy(loadingAccountRateLimits = true) }
             })
         } }
         compose.onNodeWithText(tr(R.string.ui_remote_environment)).performClick()
         compose.onNodeWithText(tr(R.string.ui_loading_usage_limits)).assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(1, opened)
-            workspace = workspace.copy(loadingAccountRateLimits = false)
+            assertEquals(listOf(development.id), opened)
+            updateDevelopment { it.copy(loadingAccountRateLimits = false) }
         }
         compose.onNodeWithText(tr(R.string.ui_unavailable)).assertIsDisplayed()
+        val primaryReset = 1790000000L
+        val secondaryReset = 1790500000L
         compose.runOnIdle {
-            workspace = workspace.copy(accountRateLimits = AccountRateLimits(
-                RateLimitWindow(25, null, 1790000000), RateLimitWindow(0, null, 1790500000)))
+            updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(
+                RateLimitWindow(25, 300, primaryReset), RateLimitWindow(0, null, secondaryReset))) }
         }
-        compose.onNodeWithText(tr(R.string.ui_primary_usage_window)).assertIsDisplayed()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        val percentage = NumberFormat.getPercentInstance(locale)
+        fun usage(used: Double) = tr(R.string.ui_usage_window_percentages,
+            percentage.format(used), percentage.format(1.0 - used))
+        val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+        val fiveHours = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE).format(Measure(5, MeasureUnit.HOUR))
+        compose.onNodeWithText(tr(R.string.ui_usage_window_duration, fiveHours)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
+        compose.onNodeWithText(usage(.25)).assertIsDisplayed()
+        compose.onNodeWithText(usage(0.0)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, date.format(Date(primaryReset * 1000)))).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, date.format(Date(secondaryReset * 1000)))).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_unavailable)).assertDoesNotExist()
         if (InstrumentationRegistry.getArguments().getString("captureScreenshot") == "true") {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -62,6 +89,16 @@ class HostDetailsDeviceTest {
                 screenshot.recycle()
             }
         }
+
+        compose.runOnIdle { profile = staging }
+        compose.onNodeWithText(tr(R.string.ui_codex_usage_limits)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.ui_remote_environment)).performClick()
+        compose.onNodeWithText(usage(.8)).assertIsDisplayed()
+        compose.onNodeWithText(usage(.25)).assertDoesNotExist()
+        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, tr(R.string.ui_unavailable))).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(development.id, staging.id), opened) }
     }
 
     @Test fun connectionActionsStayInSettingsAndFollowTheConnectionState() {
