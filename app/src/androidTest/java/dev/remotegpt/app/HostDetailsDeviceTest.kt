@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import dev.remotegpt.app.ui.connectionLabel
@@ -35,50 +36,73 @@ class HostDetailsDeviceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun remoteEnvironmentShowsLoadingUnavailableAndAccountWindows() {
+        val arguments = InstrumentationRegistry.getArguments()
+        val theme = arguments.getString("quotaTheme") ?: "system"
+        val scrollQuota = arguments.getString("quotaScroll") == "true"
         val development = HostProfile(name = "Development", endpoint = SshEndpoint(host = "dev.example", username = "dev"))
         val staging = HostProfile(name = "Staging", endpoint = SshEndpoint(host = "staging.example", username = "dev"))
         var profile by mutableStateOf(development)
-        var workspaces by mutableStateOf(mapOf(development.id to HostWorkspace(connection = ConnectionStatus.ONLINE),
+        var workspaces by mutableStateOf(mapOf(development.id to HostWorkspace(connection = ConnectionStatus.ONLINE,
+                account = "developer@example.com", serverVersion = "0.180.0"),
             staging.id to HostWorkspace(connection = ConnectionStatus.ONLINE,
+                account = "staging@example.com", serverVersion = "0.180.0",
                 accountRateLimits = AccountRateLimits(RateLimitWindow(80, null, null), null))))
         val opened = mutableListOf<String>()
         fun updateDevelopment(change: (HostWorkspace) -> HostWorkspace) {
             workspaces = workspaces + (development.id to change(workspaces.getValue(development.id)))
         }
-        compose.setContent { WorkbenchTheme {
+        fun openEnvironment() {
+            val label = hasText(tr(R.string.ui_remote_environment))
+            if (scrollQuota) compose.onNode(hasScrollAction()).performScrollToNode(label)
+            compose.onNode(label).performClick()
+        }
+        fun visibleQuota(node: SemanticsNodeInteraction) {
+            if (scrollQuota) node.performScrollTo()
+            node.assertIsDisplayed()
+        }
+        fun visibleQuota(text: String) = visibleQuota(compose.onNodeWithText(text))
+        compose.setContent { WorkbenchTheme(theme) {
             HostDetailsScreen(profile, workspaces.getValue(profile.id), {}, {}, {}, {}, onOpenEnvironment = {
                 opened += profile.id
                 if (profile.id == development.id) updateDevelopment { it.copy(loadingAccountRateLimits = true) }
             })
         } }
-        compose.onNodeWithText(tr(R.string.ui_remote_environment)).performClick()
-        compose.onNodeWithText(tr(R.string.ui_loading_usage_limits)).assertIsDisplayed()
+        openEnvironment()
+        visibleQuota(tr(R.string.ui_loading_usage_limits))
         compose.runOnIdle {
             assertEquals(listOf(development.id), opened)
             updateDevelopment { it.copy(loadingAccountRateLimits = false) }
         }
-        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertIsDisplayed()
+        visibleQuota(tr(R.string.ui_usage_limits_unavailable))
         val primaryReset = 1790000000L
         val secondaryReset = 1790500000L
         compose.runOnIdle {
             updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(
-                RateLimitWindow(25, 300, primaryReset), RateLimitWindow(0, null, secondaryReset))) }
+                RateLimitWindow(25, 300, primaryReset), RateLimitWindow(62, 10_080, secondaryReset))) }
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
         val percentage = NumberFormat.getPercentInstance(locale)
-        fun usage(used: Double) = tr(R.string.ui_usage_window_percentages,
-            percentage.format(used), percentage.format(1.0 - used))
+        fun used(value: Double) = tr(R.string.ui_usage_window_used, percentage.format(value))
+        fun remaining(value: Double) = tr(R.string.ui_usage_window_remaining, percentage.format(value))
+        fun progress(value: Float) = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+            ProgressBarRangeInfo(value, 0f..1f))
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-        val fiveHours = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE).format(Measure(5, MeasureUnit.HOUR))
-        compose.onNodeWithText(tr(R.string.ui_usage_window_duration, fiveHours)).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
-        compose.onNodeWithText(usage(.25)).assertIsDisplayed()
-        compose.onNodeWithText(usage(0.0)).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, date.format(Date(primaryReset * 1000)))).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, date.format(Date(secondaryReset * 1000)))).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertDoesNotExist()
-        if (InstrumentationRegistry.getArguments().getString("captureScreenshot") == "true") {
+        val duration = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
+        visibleQuota(duration.format(Measure(5, MeasureUnit.HOUR)))
+        visibleQuota(duration.format(Measure(7, MeasureUnit.DAY)))
+        visibleQuota("developer@example.com")
+        visibleQuota(used(.25))
+        visibleQuota(used(.62))
+        visibleQuota(remaining(.75))
+        visibleQuota(remaining(.38))
+        visibleQuota(compose.onNode(progress(.25f)))
+        visibleQuota(compose.onNode(progress(.62f)))
+        visibleQuota(tr(R.string.ui_usage_window_reset, date.format(Date(primaryReset * 1000))))
+        visibleQuota(tr(R.string.ui_usage_window_reset, date.format(Date(secondaryReset * 1000))))
+        compose.onNodeWithText(tr(R.string.ui_close)).assertIsDisplayed()
+        compose.onNodeWithText(tr(R.string.ui_usage_limits_unavailable)).assertDoesNotExist()
+        if (arguments.getString("captureScreenshot") == "true") {
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             val screenshot = instrumentation.uiAutomation.takeScreenshot()
             try {
@@ -90,15 +114,29 @@ class HostDetailsDeviceTest {
             }
         }
 
+        compose.runOnIdle {
+            updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(
+                RateLimitWindow(0, 300, primaryReset), RateLimitWindow(62, 10_080, secondaryReset))) }
+        }
+        visibleQuota(used(0.0))
+        visibleQuota(remaining(1.0))
+        visibleQuota(compose.onNode(progress(0f)))
+
         compose.runOnIdle { profile = staging }
         compose.onNodeWithText(tr(R.string.ui_codex_usage_limits)).assertDoesNotExist()
-        compose.onNodeWithText(tr(R.string.ui_remote_environment)).performClick()
-        compose.onNodeWithText(usage(.8)).assertIsDisplayed()
-        compose.onNodeWithText(usage(.25)).assertDoesNotExist()
-        compose.onNodeWithText(tr(R.string.ui_usage_window_reset, tr(R.string.ui_unavailable))).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_secondary_usage_window)).assertIsDisplayed()
-        compose.onNodeWithText(tr(R.string.ui_unavailable)).assertIsDisplayed()
+        openEnvironment()
+        visibleQuota("staging@example.com")
+        visibleQuota(used(.8))
+        visibleQuota(remaining(.2))
+        visibleQuota(compose.onNode(progress(.8f)))
+        compose.onNodeWithText(used(.62)).assertDoesNotExist()
+        visibleQuota(tr(R.string.ui_primary_usage_window))
+        visibleQuota(tr(R.string.ui_usage_window_reset_unavailable))
+        visibleQuota(tr(R.string.ui_secondary_usage_window))
+        visibleQuota(tr(R.string.ui_usage_limits_unavailable))
         compose.runOnIdle { assertEquals(listOf(development.id, staging.id), opened) }
+        compose.onNodeWithText(tr(R.string.ui_close)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(tr(R.string.ui_codex_usage_limits)).assertDoesNotExist()
     }
 
     @Test fun connectionActionsStayInSettingsAndFollowTheConnectionState() {
