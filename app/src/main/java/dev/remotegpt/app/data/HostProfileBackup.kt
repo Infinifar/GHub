@@ -15,9 +15,14 @@ internal class HostProfileBackup private constructor(
     private val version: Int,
     private val profiles: List<Profile>,
 ) {
-    fun newProfiles(existing: List<HostProfile>): List<HostProfile> {
-        val known = existing.mapTo(mutableSetOf(), ::backupProfile)
-        return profiles.filter(known::add).map { it.toHostProfile() }
+    fun newProfiles(existing: List<HostProfile>): List<HostProfile> = buildList {
+        // Identical settings can belong to separate connections and credentials.
+        val matches = existing.groupingBy(::backupProfile).eachCount().toMutableMap()
+        for (profile in profiles) {
+            val count = matches[profile] ?: 0
+            if (count > 0) matches[profile] = count - 1
+            else add(profile.toHostProfile())
+        }
     }
 
     // Keep the backup schema independent of device-specific profile and credential IDs.
@@ -53,9 +58,11 @@ internal class HostProfileBackup private constructor(
         private const val MAX_BYTES = 1024 * 1024
         private val json = Json { prettyPrint = true }
 
-        fun encode(profiles: List<HostProfile>): ByteArray =
-            json.encodeToString(HostProfileBackup(FORMAT, VERSION, profiles.map(::backupProfile)))
+        fun encode(profiles: List<HostProfile>): ByteArray {
+            val entries = profiles.map { backupProfile(it).also(Profile::validate) }
+            return json.encodeToString(HostProfileBackup(FORMAT, VERSION, entries))
                 .encodeToByteArray().also { require(it.size <= MAX_BYTES) }
+        }
 
         fun decode(input: InputStream): HostProfileBackup {
             val backup = json.decodeFromString<HostProfileBackup>(
