@@ -64,7 +64,10 @@ internal fun drainSocketDiagnostics(input: InputStream, classify: Boolean = true
                 connectingToSocket = true
             connectingToSocket && failure == null &&
                 (text.startsWith("No such file or directory (os error 2)", ignoreCase = true) ||
-                    text.startsWith("Connection refused (os error ", ignoreCase = true)) ->
+                    text.startsWith("Connection refused (os error ", ignoreCase = true) ||
+                    text.endsWith("(os error 2)", ignoreCase = true) ||
+                    text.endsWith("(os error 111)", ignoreCase = true) ||
+                    text.endsWith("(os error 61)", ignoreCase = true)) ->
                 failure = SharedSocketFailure.UNAVAILABLE
         }
         line?.setLength(0)

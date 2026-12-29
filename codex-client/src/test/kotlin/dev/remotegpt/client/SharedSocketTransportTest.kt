@@ -16,13 +16,19 @@ class SharedSocketTransportTest {
     }
 
     @Test fun `Codex proxy identifies missing and refused socket causes`() {
-        listOf("No such file or directory (os error 2)", "Connection refused (os error 111)",
-            "Connection refused (os error 61)").forEach { cause ->
+        listOf(
+            "No such file or directory (os error 2)",
+            "Connection refused (os error 111)",
+            "Connection refused (os error 61)",
+            "没有那个文件或目录 (os error 2)",
+            "拒绝连接 (os error 111)",
+        ).forEach { cause ->
             val stderr = "Error: failed to connect to socket at /private/shared.sock\n\nCaused by:\n    $cause\n"
             assertEquals(SharedSocketFailure.UNAVAILABLE, drainSocketDiagnostics(stderr.byteInputStream()))
         }
         assertNull(drainSocketDiagnostics("ssh: Connection refused (os error 111)".byteInputStream()))
         assertNull(drainSocketDiagnostics("Error: failed to connect to socket at /private/shared.sock\nCaused by:\nPermission denied (os error 13)".byteInputStream()))
+        assertNull(drainSocketDiagnostics("Error: failed to connect to socket at /private/shared.sock\nCaused by:\n权限不够 (os error 13)".byteInputStream()))
     }
 
     @Test fun `diagnostics keep occupied precedence after long notices and split reads`() {
