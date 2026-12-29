@@ -54,7 +54,7 @@ import dev.remotegpt.app.*
     val topPixels = with(LocalDensity.current) { topInset.toPx() }
     val grouping = remember(ws.projectThreads, ws.threads) { ThreadProjects(ws.projectThreads, ws.threads) }
     val threadsByProject = remember(grouping, ws.threads, ws.hiddenProjects, ws.archived) {
-        ws.threads.filter { (!it.awaitingFirstMessage || !ws.archived) && projectPath(it.cwd) !in ws.hiddenProjects }
+        ws.threads.filter { (!it.awaitingFirstMessage || !ws.archived) && !grouping.isHidden(it, ws.hiddenProjects) }
             .distinctBy { it.id }.groupBy(grouping::path)
     }
     val profiles = remember(grouping, ws.projects, threadsByProject, ws.hiddenProjects) {

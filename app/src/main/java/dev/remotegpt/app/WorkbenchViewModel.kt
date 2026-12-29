@@ -55,7 +55,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         var loadedAt = 0L
         var overviewReading = false
         var loadedReading = false
-        val requestedForkParents = mutableSetOf<String>()
+        val forkParentLookups = ForkParentLookups()
         var forkParentLookup: Job? = null
         /** Null until the first queue probe; false means this older server lacks the API. */
         var queueSupported: Boolean? = null
@@ -169,10 +169,10 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                     val summaries = dao.threads(profile.id).mapNotNull { runCatching { wireJson.decodeFromString<ThreadSummary>(it.json) }.getOrNull() }.distinctBy { it.id }
                     val receipts = resultStore.loadHost(profile.id)
                     val hidden = app.settings.hiddenProjects(profile.id)
-                    val projectThreads = summaries.associateBy { it.id }
+                    val projectThreads = app.settings.forkProjects(profile.id).associateBy { it.id }.withThreadSummaries(summaries)
                     val grouping = ThreadProjects(projectThreads, emptyList())
                     val last = app.settings.lastThread(profile.id)?.takeUnless { id ->
-                        projectThreads[id]?.let { projectPath(it.cwd) in hidden || grouping.path(it) in hidden } == true
+                        projectThreads[id]?.let { grouping.isHidden(it, hidden) } == true
                     }
                     val selected = summaries.firstOrNull { it.id == last }
                     val projects = (app.settings.projects(profile.id) + summaries.filterNot { it.archived }.map { ProjectProfile(projectPath(it.cwd)) }
@@ -269,26 +269,33 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val previous = ui(host)
         val projects = (previous.projects + paths.map { ProjectProfile(projectPath(it)) }).distinctBy { it.path }
             .filterNot { it.path in previous.hiddenProjects }
-        val projectThreads = previous.projectThreads + summaries.associateBy({ it.id }, { summary ->
-            val source = summary.forkSourceId(previous.projectThreads)
-            if (source != summary.forkedFromId) summary.copy(forkedFromId = source) else summary
-        })
+        val projectThreads = previous.projectThreads.withThreadSummaries(summaries)
         update(host) { it.copy(projects = projects, projectThreads = projectThreads) }
         if (previous.projects != projects) launchStorage { app.settings.projects(host, ui(host).projects) }
+        persistForkProjects(host, previous.projectThreads)
         runtimes[host]?.let { resolveForkParents(host, it) }
+    }
+
+    private fun persistForkProjects(host: String, previous: Map<String, ThreadSummary>) {
+        val current = ui(host).projectThreads
+        if (current == previous || current.forkProjectMetadata() == previous.forkProjectMetadata()) return
+        launchStorage {
+            cacheWrites.withLock {
+                // The paged thread cache can evict sources independently of the
+                // visible forks that need them after an offline restart.
+                state.value.workspaces[host]?.let { app.settings.forkProjects(host, it.projectThreads.forkProjectMetadata()) }
+            }
+        }
     }
 
     private fun resolveForkParents(host: String, rt: Runtime) {
         if (rt.forkParentLookup?.isActive == true) return
         // The source thread can be on a different page or archived. Read its
         // metadata without resuming it or adding it to the current session list.
-        rt.forkParentLookup = viewModelScope.launch {
+        rt.forkParentLookup = rt.scope.launch {
             repeat(8) {
                 if (runtimes[host] !== rt) return@launch
-                val known = ui(host).projectThreads
-                val parentId = known.values.firstNotNullOfOrNull { thread ->
-                    thread.forkedFromId?.takeIf { it !in known && rt.requestedForkParents.add(it) }
-                } ?: return@launch
+                val parentId = rt.forkParentLookups.next(ui(host).projectThreads, SystemClock.elapsedRealtime()) ?: return@launch
                 val parent = try {
                     withTimeoutOrNull(3_000) { threadSummary(rt.api.read(parentId).obj("thread")) }
                 } catch (e: CancellationException) {
@@ -297,8 +304,11 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                     null
                 }
                 if (runtimes[host] !== rt) return@launch
-                if (parent != null && parent.id == parentId) update(host) { ws ->
-                    if (parentId in ws.projectThreads) ws else ws.copy(projectThreads = ws.projectThreads + (parentId to parent))
+                val previous = ui(host).projectThreads
+                if (parent != null && parent.id == parentId && parent.cwd.startsWith('/') && parentId !in previous) {
+                    rt.forkParentLookups.resolved(parentId)
+                    update(host) { it.copy(projectThreads = previous + (parentId to parent)) }
+                    persistForkProjects(host, previous)
                 }
             }
         }
@@ -366,7 +376,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         val host = state.value.activeHost ?: return
         val root = projectPath(path)
         val removed = ui(host).projects.firstOrNull { it.path == root } ?: ProjectProfile(root)
-        if (ui(host).selectedProject == root) {
+        val ws = ui(host)
+        val selectedGroup = ws.selectedSummary?.let(ThreadProjects(ws.projectThreads, ws.threads)::path)
+        if (ws.selectedProject == root || selectedGroup == root) {
             switchProject(host, null)
             mutable.update { it.copy(tab = WorkspaceTab.SESSIONS) }
         }
@@ -2625,8 +2637,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
             runtimes.values.forEach {
                 it.persistedThreads.clear()
                 it.forkParentLookup?.cancel()
-                it.requestedForkParents.clear()
+                it.forkParentLookups.clear()
             }
+            app.settings.clearForkProjects()
             dao.clearConversations(); dao.clearConversationChunks(); dao.clearConversationItems(); dao.clearThreads()
         }
         message(tr(R.string.ui_local_session_cache_cleared_drafts_are_preserved))

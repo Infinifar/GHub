@@ -1,8 +1,12 @@
 package dev.remotegpt.app
 
 import dev.remotegpt.client.ThreadSummary
+import dev.remotegpt.client.wireJson
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadProjectsTest {
@@ -23,6 +27,36 @@ class ThreadProjectsTest {
         val saved = listOf(ProjectProfile(original.cwd, "Custom name"), ProjectProfile(fork.cwd))
         assertEquals(saved.take(1), grouping.profiles(saved, visible, emptySet()))
         assertEquals(emptyList<ProjectProfile>(), grouping.profiles(saved, visible, setOf(original.cwd)))
+    }
+
+    @Test fun `cold restart recovers an archived or off-page source without listing it`() {
+        val archived = original.copy(archived = true)
+        val known = listOf(archived, fork).associateBy { it.id }
+        val restoredMetadata = wireJson.decodeFromString<List<ThreadSummary>>(wireJson.encodeToString(known.forkProjectMetadata()))
+        val retainedPage = listOf(fork.copy(forkedFromId = null))
+        val restored = ThreadProjects(restoredMetadata.associateBy { it.id }, retainedPage)
+        assertEquals(original.title, restored.parent(retainedPage.single())?.title)
+        assertEquals(mapOf(original.cwd to retainedPage), retainedPage.groupBy(restored::path))
+        assertEquals(fork.cwd, retainedPage.single().cwd)
+    }
+
+    @Test fun `a failed source read cools down and can be retried on the same connection`() {
+        val lookups = ForkParentLookups()
+        val known = mapOf(fork.id to fork)
+        assertEquals(original.id, lookups.next(known, 1_000))
+        assertNull(lookups.next(known, 1_000))
+        assertNull(lookups.next(known, 15_999))
+        assertEquals(original.id, lookups.next(known, 16_000))
+        lookups.resolved(original.id)
+        assertNull(lookups.next(known + (original.id to original), 16_001))
+    }
+
+    @Test fun `a fork stays hidden when either its legacy worktree or its source project is hidden`() {
+        val grouping = ThreadProjects(emptyMap(), listOf(original, fork))
+        assertTrue(grouping.isHidden(fork, setOf(fork.cwd)))
+        assertTrue(grouping.isHidden(fork, setOf(original.cwd)))
+        assertFalse(grouping.isHidden(original, setOf(fork.cwd)))
+        assertFalse(grouping.isHidden(fork, emptySet()))
     }
 
     @Test fun `unrelated worktrees and unresolved sources keep their own paths`() {

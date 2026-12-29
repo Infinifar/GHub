@@ -4,12 +4,39 @@ import dev.remotegpt.client.ThreadSummary
 
 internal fun ThreadSummary.forkSourceId(known: Map<String, ThreadSummary>) = forkedFromId ?: known[id]?.forkedFromId
 
-/** Project-list grouping never changes the session or workspace working directory. */
-internal class ThreadProjects(known: Map<String, ThreadSummary>, visible: List<ThreadSummary>) {
-    private val sessions = known + visible.associateBy({ it.id }, { thread ->
-        val source = thread.forkSourceId(known)
+internal fun Map<String, ThreadSummary>.withThreadSummaries(threads: List<ThreadSummary>) =
+    this + threads.associateBy({ it.id }, { thread ->
+        val source = thread.forkSourceId(this)
         if (source != thread.forkedFromId) thread.copy(forkedFromId = source) else thread
     })
+
+/** Keep just the metadata needed to group cached forks and label their sources. */
+internal fun Map<String, ThreadSummary>.forkProjectMetadata(): List<ThreadSummary> {
+    val sourceIds = values.mapNotNullTo(mutableSetOf(), ThreadSummary::forkedFromId)
+    return values.filter { it.forkedFromId != null || it.id in sourceIds }
+        .map { ThreadSummary(it.id, it.title, it.cwd, forkedFromId = it.forkedFromId) }
+}
+
+internal class ForkParentLookups {
+    private val retryAfter = mutableMapOf<String, Long>()
+
+    fun next(known: Map<String, ThreadSummary>, now: Long): String? {
+        val id = known.values.firstNotNullOfOrNull { thread ->
+            thread.forkedFromId?.takeIf { it !in known && now >= (retryAfter[it] ?: 0L) }
+        } ?: return null
+        // Discovery runs regularly. A transient failure can retry on a later
+        // pass without repeatedly reading the same source within one batch.
+        retryAfter[id] = now + 15_000
+        return id
+    }
+
+    fun resolved(id: String) { retryAfter.remove(id) }
+    fun clear() { retryAfter.clear() }
+}
+
+/** Project-list grouping never changes the session or workspace working directory. */
+internal class ThreadProjects(known: Map<String, ThreadSummary>, visible: List<ThreadSummary>) {
+    private val sessions = known.withThreadSummaries(visible)
 
     fun parent(thread: ThreadSummary) = thread.forkSourceId(sessions)?.let(sessions::get)
 
@@ -33,6 +60,9 @@ internal class ThreadProjects(known: Map<String, ThreadSummary>, visible: List<T
         val suffix = path.substringAfter("/.codex/worktrees/", "")
         return suffix.substringBefore('/').isNotEmpty() && suffix.substringAfter('/', "").isNotEmpty()
     }
+
+    fun isHidden(thread: ThreadSummary, hidden: Set<String>): Boolean =
+        projectPath(thread.cwd) in hidden || path(thread) in hidden
 
     fun profiles(saved: List<ProjectProfile>, threadsByProject: Map<String, List<ThreadSummary>>, hidden: Set<String>): List<ProjectProfile> {
         // Legacy caches may already contain a project card for the fork's worktree.
