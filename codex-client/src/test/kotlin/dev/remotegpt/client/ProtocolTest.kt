@@ -117,7 +117,7 @@ class ProtocolTest {
         rpc.close()
     }
 
-    @Test fun `account rate limits prefer the Codex bucket and keep its two windows`() = runTest {
+    @Test fun `Pro account rate limits prefer the Codex bucket and keep its two windows`() = runTest {
         val transport = FixtureTransport()
         val rpc = RpcClient(transport)
         rpc.connect()
@@ -127,9 +127,11 @@ class ProtocolTest {
         assertEquals("account/rateLimits/read", request.string("method"))
         transport.respond(request, wireJson.parseToJsonElement("""
             {
-              "rateLimits": {"primary": {"usedPercent": 90}},
+              "rateLimits": {"planType": "pro", "primary": {"usedPercent": 90}},
               "rateLimitsByLimitId": {
+                "example-model": {"planType": "pro", "primary": {"usedPercent": 85}},
                 "codex": {
+                  "planType": "pro",
                   "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1790000000},
                   "secondary": {"usedPercent": 0, "windowDurationMins": 10080, "resetsAt": null}
                 }
