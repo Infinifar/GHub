@@ -300,8 +300,9 @@ class ProtocolTest {
         assertFalse(t.sent.last().containsKey("result")); rpc.close()
     }
 
-    @Test fun `unsupported dynamic tools expose only their qualified name to the client`() = runTest {
+    @Test fun `dynamic tools display their qualified name without taking the shared request`() = runTest {
         val t = FixtureTransport(); val rpc = RpcClient(t); rpc.connect()
+        val sentBeforeCall = t.sent.toList()
         t.incoming("""{"id":78,"method":"item/tool/call","params":{"threadId":"thread","turnId":"turn","callId":"call","namespace":"desktop","tool":"choose","arguments":{"value":"private"}}}""")
         val request = (rpc.events.receive() as RpcEvent.Request).request
         assertTrue(request.isDynamicToolCall)
@@ -313,10 +314,29 @@ class ProtocolTest {
         assertNull(request.copy(method = "future/request").dynamicToolName)
 
         rpc.rejectUnsupported(request)
-        assertEquals(JsonPrimitive(78), t.sent.last()["id"])
-        assertEquals(-32601, t.sent.last().obj("error")["code"]?.jsonPrimitive?.int)
-        assertFalse(t.sent.last().toString().contains("private"))
-        assertFalse(t.sent.last().containsKey("result"))
+        assertEquals(sentBeforeCall, t.sent)
+
+        t.incoming("""{"method":"serverRequest/resolved","params":{"requestId":78,"threadId":"thread"}}""")
+        assertEquals("serverRequest/resolved", assertIs<RpcEvent.Notification>(rpc.events.receive()).method)
+        rpc.rejectUnsupported(request)
+        assertEquals(sentBeforeCall, t.sent)
+        assertTrue(rpc.isConnected)
+        rpc.close()
+    }
+
+    @Test fun `stop a turn while a dynamic tool request is waiting`() = runTest {
+        val t = FixtureTransport(); val rpc = RpcClient(t); rpc.connect()
+        t.incoming("""{"id":78,"method":"item/tool/call","params":{"threadId":"thread","turnId":"turn","tool":"desktop"}}""")
+        assertTrue(assertIs<RpcEvent.Request>(rpc.events.receive()).request.isDynamicToolCall)
+
+        val stopped = async { CodexApi(rpc).interrupt("thread", "turn") }
+        yield()
+        val stop = t.sent.last()
+        assertEquals("turn/interrupt", stop.string("method"))
+        assertEquals("thread", stop.obj("params").string("threadId"))
+        assertEquals("turn", stop.obj("params").string("turnId"))
+        t.respond(stop, buildJsonObject {})
+        stopped.await()
         rpc.close()
     }
 
