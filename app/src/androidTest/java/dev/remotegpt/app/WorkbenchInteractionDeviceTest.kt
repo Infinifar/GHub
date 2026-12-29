@@ -65,11 +65,12 @@ class WorkbenchInteractionDeviceTest {
             ThreadSummary("second", "Second session", project.path, updatedAt = 1),
         )
         var archived by mutableStateOf<List<String>>(emptyList())
+        val opened = mutableListOf<String>()
         compose.setContent { WorkbenchTheme {
             val ws = HostWorkspace(connection = ConnectionStatus.ONLINE, projects = listOf(project),
                 selectedProject = project.path, threads = threads.filter { it.id !in archived })
             Box(Modifier.height(400.dp)) {
-                ProjectsScreen(ws, {}, {}, {}, onArchive = { archived = archived + it })
+                ProjectsScreen(ws, {}, {}, {}, onContinue = { opened += it }, onArchive = { archived = archived + it })
             }
         } }
         val first = compose.onNodeWithText("First session")
@@ -90,11 +91,39 @@ class WorkbenchInteractionDeviceTest {
         archive.assertDoesNotExist()
 
         first.performTouchInput { swipeLeft() }
+        second.performTouchInput { click() }
+        archive.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("second"), opened) }
+
+        first.performTouchInput { swipeLeft() }
         second.performTouchInput { swipeLeft() }
         archive.assertIsDisplayed().performTouchInput { click() }
         compose.runOnIdle { assertEquals(listOf("second"), archived) }
         first.assertIsDisplayed()
         second.assertDoesNotExist()
+    }
+
+    @Test fun scrollingTheProjectsListClosesTheArchiveActionWithoutArchiving() {
+        val project = ProjectProfile("/project", "Project")
+        val projects = listOf(project) + (1..12).map { ProjectProfile("/other/$it", "Other $it") }
+        val thread = ThreadSummary("first", "First session", project.path)
+        val archived = mutableListOf<String>()
+        compose.setContent { WorkbenchTheme {
+            val ws = HostWorkspace(connection = ConnectionStatus.ONLINE, projects = projects,
+                selectedProject = project.path, threads = listOf(thread))
+            Box(Modifier.height(400.dp)) { ProjectsScreen(ws, {}, {}, {}, onArchive = { archived += it }) }
+        } }
+        val list = compose.onNode(hasScrollAction())
+        val first = compose.onNodeWithText(thread.title)
+        val archive = compose.onNodeWithText(context.getString(R.string.ui_archive))
+        list.performScrollToKey("project:${project.path}")
+        first.performTouchInput { swipeLeft() }
+        archive.assertIsDisplayed()
+        list.performTouchInput { swipeUp() }
+        list.performScrollToKey("project:${project.path}")
+        first.assertIsDisplayed()
+        archive.assertDoesNotExist()
+        compose.runOnIdle { assertTrue(archived.isEmpty()) }
     }
 
     @Test fun multilineInputLeavesAllActionsBelowTextAtLargeFont() {

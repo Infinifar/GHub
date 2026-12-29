@@ -6,7 +6,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -85,11 +84,17 @@ import dev.remotegpt.app.*
         }) {
         LazyColumn(Modifier.fillMaxSize().workbenchBackdropSource().pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (waitForUpOrCancellation(PointerEventPass.Initial) != null) {
-                    // Let the row or archive button handle the tap before closing the action.
-                    awaitPointerEvent(PointerEventPass.Final)
-                    revealedArchiveThread = null
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val revealed = revealedArchiveThread ?: return@awaitEachGesture
+                // Observe the tap after clickable children have handled it. Consumption is
+                // expected on rows and buttons, so distinguish a tap by pointer motion.
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull() ?: break
+                    if (change.id != down.id || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                    if (!change.pressed) {
+                        if (revealedArchiveThread == revealed) revealedArchiveThread = null
+                        break
+                    }
                 }
             }
         }, state = list,
