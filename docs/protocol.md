@@ -1,15 +1,17 @@
 # App Server 协议实现
 
-GHub 通过 SSH 使用 Codex 的 `app-server proxy` 访问远端 daemon。协议逻辑位于 [`codex-client`](../codex-client/src/main/kotlin/dev/remotegpt/client)，官方接口参考见 [Codex App Server](https://developers.openai.com/codex/app-server/)。
+GHub 通过 SSH 使用 Codex 的 `app-server proxy` 访问远端控制 Socket。协议逻辑位于 [`codex-client`](../codex-client/src/main/kotlin/dev/remotegpt/client)，官方接口参考见 [Codex App Server](https://developers.openai.com/codex/app-server/)。
 
 ## 版本与传输
 
-客户端接受 Codex CLI / App Server **0.164.0 及更新的 0.x 版本**，检查 CLI、daemon 和 `initialize` 返回的版本，并通过握手确认连接。版本不符合范围或无法解析时，界面显示兼容性错误。
+客户端接受 Codex CLI / App Server **0.164.0 及更新的 0.x 版本**，包含 `0.180.0` 和 `0.180.0-alpha.5.1`。GHub 用 CLI `--version` 校验可执行文件，并从 `initialize` 的 `appServerVersion` 或 `userAgent` 校验实际连接的 App Server。Codex 0.180.0 的 `initialize` 返回 `codexHome`、`platformFamily`、`platformOs` 和 `userAgent`。握手后读取的 `daemon version` 及其 `appServerVersion` 用于诊断默认服务。
+
+默认控制 Socket 通常是 `~/.codex/app-server-control/app-server-control.sock`。在 Codex 0.180.0 的 Linux 实现中，该链接指向 `/tmp/codex-daemon-<uid>/` 下的实际监听地址。ChatGPT 桌面端和 Codex daemon 可以持有默认控制 Socket，并在同一远端用户下共用 `~/.codex`。GHub 先通过 SSH 建立代理并初始化，成功后即可使用对应的 App Server。默认 Socket 不可用时，可从 GHub 确认 `daemon bootstrap`。在配置成功或遇到 Socket 已占用时，GHub 重新探测同一路径。自定义 Socket 通过 `--sock` 传入远端代理。
 
 传输过程如下：
 
 ```text
-SSH exec: codex app-server proxy
+SSH exec: codex app-server proxy [--sock PATH]
   → HTTP WebSocket Upgrade
   → WebSocket text frame 中的 JSON-RPC 消息
   → initialize 响应
@@ -17,6 +19,8 @@ SSH exec: codex app-server proxy
 ```
 
 proxy 通道使用原始字节流，无 PTY；stderr 单独读取。终端功能另行申请 PTY。
+
+在开发机上，`codex --remote unix://` 连接默认共享 Socket，`codex --remote unix:///absolute/path/to/app-server.sock` 连接指定的 Socket。GHub 经 SSH 使用相应的 App Server。
 
 请求包含 `id`、`method`、`params`，按 App Server 格式省略 `jsonrpc` 字段。服务端请求具有 `id`，通知没有 `id`；客户端分别处理响应、审批请求和通知。
 
@@ -60,7 +64,7 @@ proxy 通道使用原始字节流，无 PTY；stderr 单独读取。终端功能
 
 第一次打开会话时，客户端通过 `thread/resume` 建立订阅并读取历史。同一连接内再次打开时复用订阅和已同步正文。重建连接后重新订阅，并与服务端历史合并。
 
-CLI 和手机共享同一个用户、配置目录及 daemon 时，可订阅同一持久化会话，继续处理原任务和审批。
+桌面端或 CLI 与手机连接同一个用户的共享 App Server 时，可订阅同一持久化会话，继续处理原任务和审批。如果服务端返回 `thread-store conflict` 或 `already has an active writer`，GHub 会提示等待或关闭持有该会话的客户端。处理完成后，可在会话页手动重新检查。
 
 ### 首条消息之前
 

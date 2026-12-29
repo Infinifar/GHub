@@ -8,29 +8,31 @@
 
 开发机需要 Linux、SSH 服务，以及 Codex CLI 0.164.0 或更新的 0.x 版本。文件操作需要服务器启用 SFTP。
 
-以准备在手机上连接的同一个 Linux 用户完成 Codex 登录或模型提供方配置，然后运行：
+以准备在手机上连接的同一个 Linux 用户完成 Codex 登录或模型提供方配置。可用以下命令检查 CLI 和 App Server 版本。
 
 ```sh
 codex --version
-codex app-server daemon bootstrap
 codex app-server daemon version
 ```
 
-`bootstrap` 配置官方常驻服务，也可以从 GHub 的连接引导中执行。模型认证和提供方设置由开发机上的 Codex 管理。
+GHub 优先连接实际持有控制 Socket 的 App Server。留空「服务 Socket 路径」时，远端 CLI 会选择默认共享 Socket，通常是 `~/.codex/app-server-control/app-server-control.sock`。ChatGPT 桌面端与 Codex daemon 在同一个远端用户下默认共用 `~/.codex` 会话库。远端的 `daemon version` 可用于诊断，GHub 以所连 Socket 的握手确认服务可用性。
 
-要在电脑与手机之间接续会话，让电脑端 CLI 连接同一个 daemon：
+默认 Socket 不可用时，可在 GHub 的服务器页面确认「配置并连接」。GHub 执行 `codex app-server daemon bootstrap` 后会重新连接。也可以在开发机上手动运行该命令。遇到 Socket 已占用，先检查并连接现有服务。
+
+要在电脑与手机之间接续会话，在开发机上让 Codex CLI 连接同一个 Socket。
 
 ```sh
 codex --remote unix://
+codex --remote unix:///absolute/path/to/app-server.sock
 ```
 
-SSH 用户、Codex 配置目录和 daemon 需要一致；使用 `--no-daemon` 启动的独立会话不属于这个共享服务。
+第一条命令使用默认共享 Socket。第二条命令使用指定的绝对路径。会话共享取决于远端用户、Codex 数据目录和实际连接的 App Server。模型认证和提供方设置由开发机上的 Codex 管理。
 
 ## 添加服务器
 
 1. 打开「设置 → 服务器」，添加服务器名称、地址、端口和用户名。
 2. 选择私钥、密码或键盘交互认证。私钥可设置口令；跳板机按实际连接顺序逐级添加。
-3. 填写 Codex 可执行文件路径和默认工作目录。
+3. 填写 Codex 可执行文件路径和默认工作目录。服务 Socket 路径可以留空。使用自定义 Socket 时，填写远端绝对路径，GHub 会通过 `--sock` 传入该地址。连接失败时检查指定 Socket 的地址和服务状态。
 4. 连接时，将显示的 SHA-256 主机指纹与服务器管理员提供的指纹核对。
 
 通过 npm 或用户级工具安装的 Codex 可能不在 SSH 非交互环境的 `PATH` 中。遇到「找不到 Codex」时，填写可执行文件的绝对路径，例如 `/home/user/.local/bin/codex`。
@@ -76,7 +78,11 @@ SSH 用户、Codex 配置目录和 daemon 需要一致；使用 `--no-daemon` �
 
 ### 连接成功后看不到电脑上的会话
 
-检查 SSH 用户、Codex 配置目录和 daemon 是否与电脑端一致。会话列表分页加载，较早的会话可通过继续加载查找。
+检查 SSH 用户、Codex 数据目录和连接的 Socket 是否与电脑端一致。会话列表分页加载，较早的会话可通过继续加载查找。
+
+### 提示会话正在其他客户端使用
+
+等电脑端或其他客户端的任务结束。如果提示仍在，关闭持有该会话的客户端或断开它的会话连接，再在 GHub 重新打开会话。服务器连接和其他会话仍可继续使用。
 
 ### 文件保存提示冲突
 

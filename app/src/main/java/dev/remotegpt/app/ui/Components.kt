@@ -4,6 +4,9 @@ package dev.remotegpt.app.ui
 import dev.remotegpt.app.tr
 import dev.remotegpt.app.R
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -17,7 +20,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,10 +44,25 @@ import dev.remotegpt.client.*
 /** All lightweight feedback uses the workbench snackbar instead of platform toasts. */
 internal val LocalWorkbenchMessage = staticCompositionLocalOf<(String) -> Unit> { {} }
 
+/** Requests FLAG_SECURE / recents screenshot protection while a sensitive screen is composed. */
+internal val LocalSecureScreen = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+@Composable internal fun SecureScreenEffect() {
+    val setSecure = LocalSecureScreen.current
+    DisposableEffect(Unit) {
+        setSecure(true)
+        onDispose { setSecure(false) }
+    }
+}
+
 @Composable fun EmptyPanel(icon: ImageVector, title: String, description: String, action: String? = null, onAction: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) { Icon(icon, null, Modifier.padding(18.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary) }
-        Spacer(Modifier.height(24.dp)); Text(title, style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(24.dp)); Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp)); Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) { Spacer(Modifier.height(24.dp)); Button(onClick = onAction) { Text(action); Spacer(Modifier.width(8.dp)); Icon(WorkbenchIcons.ArrowForward, null, Modifier.size(18.dp)) } }
     }
@@ -58,7 +81,7 @@ internal val LocalWorkbenchMessage = staticCompositionLocalOf<(String) -> Unit> 
     SnackbarHost(hostState, modifier) { data ->
         val queued = data.visuals.message == tr(R.string.ui_message_queued)
         Surface(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().widthIn(max = 560.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 560.dp).fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -75,7 +98,7 @@ internal val LocalWorkbenchMessage = staticCompositionLocalOf<(String) -> Unit> 
                     }
                     Text(data.visuals.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     if (data.visuals.withDismissAction) {
-                        IconButton(onClick = { data.dismiss() }, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { data.dismiss() }, modifier = Modifier.size(48.dp)) {
                             Icon(WorkbenchIcons.Close, tr(R.string.ui_close), Modifier.size(18.dp))
                         }
                     }
@@ -186,12 +209,18 @@ private val knownTimelineKinds = setOf(
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
-                if (tool) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_details) else tr(R.string.ui_expand_details)) { expanded = !expanded }.heightIn(min = 48.dp).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (tool) Row(
+                    Modifier.fillMaxWidth()
+                        .semantics { stateDescription = if (expanded) tr(R.string.ui_expanded) else tr(R.string.ui_collapsed) }
+                        .clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_details) else tr(R.string.ui_expand_details)) { expanded = !expanded }
+                        .heightIn(min = 48.dp).padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(when (item.kind) { "fileChange" -> WorkbenchIcons.Difference; "commandExecution" -> WorkbenchIcons.Terminal; "imageView" -> WorkbenchIcons.Image; else -> WorkbenchIcons.Checklist }, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(when (item.kind) { "fileChange" -> tr(R.string.ui_file_changes); "commandExecution" -> tr(R.string.ui_command_execution); "imageView" -> tr(R.string.ui_image_view); "plan" -> tr(R.string.ui_execution_plan); "reasoning" -> tr(R.string.ui_reasoning_summary); "dynamicToolCall" -> item.dynamicToolCall?.displayName?.takeIf { it.isNotBlank() } ?: tr(R.string.ui_tool_call); else -> item.kind }, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TaskStatusIcon(itemTaskStatus(item))
 
-                    DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, if (expanded) tr(R.string.ui_collapse) else tr(R.string.ui_expand), MaterialTheme.colorScheme.onSurfaceVariant)
+                    DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, null, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 // Messages stay open; tool details share the app's one disclosure motion.
                 val details: @Composable () -> Unit = {
@@ -220,6 +249,7 @@ private val knownTimelineKinds = setOf(
                             question.options.forEach { option -> Text("• $option", style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
+                    if (item.imagePaths.isNotEmpty() && item.text.isNotBlank()) Spacer(Modifier.height(8.dp))
                     item.imagePaths.forEachIndexed { index, path ->
                         key(path, index) {
                             ConversationImage(
@@ -248,59 +278,113 @@ private val knownTimelineKinds = setOf(
     val colors = MaterialTheme.colorScheme
     val body = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val compact = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)
-    Markdown(
-        markdownState = if (preparsed != null) rememberPreparsedMarkdown(preparsed) else rememberChatMarkdown(content, complete),
-        components = remember { chatMarkdownComponents() },
-        imageTransformer = remember { NoOpImageTransformerImpl() },
-        loading = { Text(content, style = body) },
-        error = { Text(content, style = body) },
-        success = { parsed, components, modifier -> StableMarkdownContent(parsed, components, modifier) },
-        modifier = Modifier.fillMaxWidth(),
-        colors = markdownColor(
-            text = colors.onSurface,
-            codeBackground = colors.surfaceContainerLow,
-            // Inline code stays readable through its monospace face. A filled
-            // pill around every identifier makes dense technical prose noisy,
-            // especially in dark mode; fenced code keeps its own code surface.
-            inlineCodeBackground = Color.Transparent,
-            dividerColor = colors.outlineVariant,
-            tableBackground = colors.surfaceContainerLow,
-        ),
-        typography = markdownTypography(
-            h1 = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
-            h2 = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
-            h3 = body.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
-            h4 = body.copy(fontWeight = FontWeight.SemiBold),
-            h5 = body.copy(fontWeight = FontWeight.Medium),
-            h6 = body.copy(fontWeight = FontWeight.Medium),
-            text = body,
-            code = compact.copy(fontFamily = FontFamily.Monospace, lineHeight = MaterialTheme.typography.bodyMedium.lineHeight),
-            inlineCode = compact.copy(fontFamily = FontFamily.Monospace),
-            quote = compact.copy(color = colors.onSurfaceVariant),
-            paragraph = body,
-            ordered = body,
-            bullet = body,
-            list = body,
-            table = compact,
-        ),
-        padding = markdownPadding(
-            block = 8.dp,
-            list = 3.dp,
-            listItemTop = 2.dp,
-            listItemBottom = 2.dp,
-            listIndent = 16.dp,
-            codeBlock = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            blockQuote = PaddingValues(horizontal = 12.dp),
-            blockQuoteText = PaddingValues(vertical = 4.dp),
-            blockQuoteBar = PaddingValues.Absolute(left = 3.dp, top = 2.dp, right = 5.dp, bottom = 2.dp),
-        ),
-        dimens = markdownDimens(
-            codeBackgroundCornerSize = 10.dp,
-            blockQuoteThickness = 2.dp,
-            tableCellPadding = 8.dp,
-            tableCornerSize = 10.dp,
-        ),
-    )
+    val context = LocalContext.current
+    val onMessage = LocalWorkbenchMessage.current
+    var pendingUri by remember { mutableStateOf<String?>(null) }
+    val safeUriHandler = remember(onMessage) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val parsed = runCatching { Uri.parse(uri) }.getOrNull()
+                val scheme = parsed?.scheme?.lowercase()
+                if (scheme in setOf("https", "http") && !parsed?.host.isNullOrBlank()) {
+                    pendingUri = uri
+                } else {
+                    onMessage(tr(R.string.ui_unsupported_link_scheme))
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalUriHandler provides safeUriHandler) {
+        Markdown(
+            markdownState = if (preparsed != null) rememberPreparsedMarkdown(preparsed) else rememberChatMarkdown(content, complete),
+            components = remember { chatMarkdownComponents() },
+            imageTransformer = remember { NoOpImageTransformerImpl() },
+            loading = { Text(content, style = body) },
+            error = { Text(content, style = body) },
+            success = { parsed, components, modifier -> StableMarkdownContent(parsed, components, modifier) },
+            modifier = Modifier.fillMaxWidth(),
+            colors = markdownColor(
+                text = colors.onSurface,
+                codeBackground = colors.surfaceContainerLow,
+                // Inline code stays readable through its monospace face. A filled
+                // pill around every identifier makes dense technical prose noisy,
+                // especially in dark mode; fenced code keeps its own code surface.
+                inlineCodeBackground = Color.Transparent,
+                dividerColor = colors.outlineVariant,
+                tableBackground = colors.surfaceContainerLow,
+            ),
+            typography = markdownTypography(
+                h1 = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
+                h2 = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
+                h3 = body.copy(color = colors.onSurface, fontWeight = FontWeight.SemiBold),
+                h4 = body.copy(fontWeight = FontWeight.SemiBold),
+                h5 = body.copy(fontWeight = FontWeight.Medium),
+                h6 = body.copy(fontWeight = FontWeight.Medium),
+                text = body,
+                code = compact.copy(fontFamily = FontFamily.Monospace, lineHeight = MaterialTheme.typography.bodyMedium.lineHeight),
+                inlineCode = compact.copy(fontFamily = FontFamily.Monospace),
+                quote = compact.copy(color = colors.onSurfaceVariant),
+                paragraph = body,
+                ordered = body,
+                bullet = body,
+                list = body,
+                table = compact,
+            ),
+            padding = markdownPadding(
+                block = 8.dp,
+                list = 3.dp,
+                listItemTop = 2.dp,
+                listItemBottom = 2.dp,
+                listIndent = 16.dp,
+                codeBlock = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                blockQuote = PaddingValues(horizontal = 12.dp),
+                blockQuoteText = PaddingValues(vertical = 4.dp),
+                blockQuoteBar = PaddingValues.Absolute(left = 3.dp, top = 2.dp, right = 5.dp, bottom = 2.dp),
+            ),
+            dimens = markdownDimens(
+                codeBackgroundCornerSize = 10.dp,
+                blockQuoteThickness = 2.dp,
+                tableCellPadding = 8.dp,
+                tableCornerSize = 10.dp,
+            ),
+        )
+    }
+    pendingUri?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingUri = null },
+            title = { Text(tr(R.string.ui_open_external_link)) },
+            text = { Text(target, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingUri = null
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                    } catch (_: ActivityNotFoundException) {
+                        onMessage(tr(R.string.ui_cannot_open_link))
+                    } catch (_: IllegalArgumentException) {
+                        onMessage(tr(R.string.ui_unsupported_link_scheme))
+                    }
+                }) { Text(tr(R.string.ui_open_link)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingUri = null }) { Text(tr(R.string.ui_cancel)) } },
+        )
+    }
+}
+
+internal fun sanitizeApprovalCommand(raw: String): Pair<String, Boolean> {
+    var hasHidden = false
+    val sb = StringBuilder(raw.length)
+    for (ch in raw) {
+        val isBidi = ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069' || ch == '\u200E' || ch == '\u200F'
+        val isSuspiciousControl = (ch.isISOControl() && ch != '\n' && ch != '\t')
+        if (isBidi || isSuspiciousControl) {
+            hasHidden = true
+            sb.append("\\u%04X".format(ch.code))
+        } else {
+            sb.append(ch)
+        }
+    }
+    return sb.toString() to hasHidden
 }
 
 
@@ -318,8 +402,27 @@ private val knownTimelineKinds = setOf(
             }
             .padding(start = 20.dp, top = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Icon(WorkbenchIcons.FrontHand, null, Modifier.size(20.dp), tint = amber); Spacer(Modifier.width(8.dp)); Text(tr(R.string.ui_approval_required), style = MaterialTheme.typography.titleMedium) }
-            if (req.command != null) CodeBlock(req.command!!, "sh", tr(R.string.ui_output_command_short), tr(R.string.ui_copy_command), inlineControls = true)
-            else SelectionContainer { Text(req.reason ?: tr(R.string.ui_codex_is_requesting_permission_to_modify_files), style = MaterialTheme.typography.bodyMedium) }
+            if (req.command != null) {
+                val rawCommand = req.command!!
+                val (displayCommand, hasHiddenChars) = remember(rawCommand) { sanitizeApprovalCommand(rawCommand) }
+                val totalLines = remember(displayCommand) { displayCommand.count { it == '\n' } + 1 }
+                val truncated = remember(displayCommand) { codeSlice(displayCommand).end < displayCommand.length || totalLines > 12 }
+                CodeBlock(displayCommand, "sh", tr(R.string.ui_output_command_short), tr(R.string.ui_copy_command), inlineControls = true)
+                if (truncated) {
+                    Text(
+                        tr(R.string.ui_approval_command_truncated, totalLines),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalWorkbenchSemanticColors.current.warning,
+                    )
+                }
+                if (hasHiddenChars) {
+                    Text(
+                        tr(R.string.ui_approval_hidden_chars_warning),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else SelectionContainer { Text(req.reason ?: tr(R.string.ui_codex_is_requesting_permission_to_modify_files), style = MaterialTheme.typography.bodyMedium) }
             req.workingDirectory?.let { Text(tr(R.string.ui_working_directory , it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             req.reason?.takeIf { req.command != null }?.let { Text(it) }
             req.writeRoot?.let { Text(tr(R.string.ui_requested_write_scope , it)) }
