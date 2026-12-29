@@ -2,8 +2,10 @@
 package dev.remotegpt.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeSlice>, val shortened: Boolean)
@@ -71,12 +74,16 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
     var full by rememberSaveable { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     val document = rememberCodeDocument(source, language, full = false)
+    val initialCode = remember(source) {
+        val slice = codeSlice(source)
+        HighlightedCode(source.substring(0, slice.end), emptyList())
+    }
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             val code: @Composable (Modifier) -> Unit = { modifier ->
                 Box(modifier) {
                     SelectionContainer {
-                        CodeText(document?.code ?: HighlightedCode("", emptyList()), wrap, language !in setOf("output", "text", "diff", "patch"),
+                        CodeText(document?.code ?: initialCode, wrap, language !in setOf("output", "text", "diff", "patch"),
                             maxLines = 12, onOverflow = { overflow = it })
                     }
                 }
@@ -116,29 +123,39 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
 /** Resting default stays visually quiet; a compact pill appears only when toggled away from default. */
 @Composable private fun WrapControl(wrap: Boolean, defaultWrap: Boolean, onWrap: () -> Unit) {
     val customized = wrap != defaultWrap
-    IconToggleButton(checked = wrap, onCheckedChange = { onWrap() },
-        modifier = Modifier.semantics {
-            stateDescription = if (wrap) tr(R.string.ui_wrap_enabled) else tr(R.string.ui_wrap_disabled)
-        },
-        colors = IconButtonDefaults.iconToggleButtonColors(
-            containerColor = Color.Transparent,
-            checkedContainerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            checkedContentColor = if (customized) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        )) {
-        Box(
-            modifier = Modifier.size(30.dp).background(
-                if (customized) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                MaterialTheme.shapes.extraSmall,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                WorkbenchIcons.WrapText,
-                tr(R.string.ui_wrap_lines),
-                Modifier.size(18.dp),
-                tint = if (customized) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    val haptic = rememberHaptic()
+    val interaction = remember { MutableInteractionSource() }
+    val label = tr(R.string.ui_wrap_lines)
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconToggleButton(checked = wrap, onCheckedChange = { haptic(false); onWrap() },
+            interactionSource = interaction,
+            modifier = Modifier.workbenchPressScale(true, interaction).semantics {
+                stateDescription = if (wrap) tr(R.string.ui_wrap_enabled) else tr(R.string.ui_wrap_disabled)
+            },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                containerColor = Color.Transparent,
+                checkedContainerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContentColor = if (customized) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )) {
+            Box(
+                modifier = Modifier.size(30.dp).background(
+                    if (customized) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    MaterialTheme.shapes.extraSmall,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    WorkbenchIcons.WrapText,
+                    label,
+                    Modifier.size(18.dp),
+                    tint = if (customized) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -157,7 +174,7 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
 }
 
 @Composable private fun CodeText(code: HighlightedCode, wrap: Boolean, indentWrappedLines: Boolean, slice: CodeSlice? = null,
-    maxLines: Int = Int.MAX_VALUE, onOverflow: (Boolean) -> Unit = {}) {
+    maxLines: Int = Int.MAX_VALUE, horizontalScrollState: ScrollState? = null, onOverflow: (Boolean) -> Unit = {}) {
     val colors = codeColors()
     val annotated = remember(code, colors, slice, wrap, indentWrappedLines) {
         val start = slice?.start ?: 0
@@ -175,9 +192,10 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
     // Keep a delayed highlight/layout update inside this code block. This is
     // especially important for approval cards, where the command is followed
     // by explanatory text in the same parent column.
+    val scroll = horizontalScrollState ?: rememberScrollState()
     Box(Modifier.fillMaxWidth().clipToBounds().padding(horizontal = 12.dp, vertical = if (slice == null) 8.dp else 0.dp)) {
         Text(annotated,
-            modifier = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+            modifier = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(scroll),
             style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp,
                 fontWeight = FontWeight.Normal, letterSpacing = 0.sp, textDirection = TextDirection.Ltr,
                 textIndent = if (wrap && indentWrappedLines) TextIndent(restLine = 1.2.em) else TextIndent.None),
@@ -192,18 +210,33 @@ private data class CodeDocument(val code: HighlightedCode, val pages: List<CodeS
 @Composable private fun FullCodeDialog(source: String, language: String, title: String, copyLabel: String,
     wrap: Boolean, defaultWrap: Boolean, onWrap: () -> Unit, onClose: () -> Unit) {
     val document = rememberCodeDocument(source, language, full = true)
+    val dialogSnackbars = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val sharedHorizontalScroll = rememberScrollState()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Scaffold(topBar = {
-            TopAppBar(title = { Text(title) }, navigationIcon = {
-                IconButton(onClick = onClose) { Icon(WorkbenchIcons.ArrowBack, tr(R.string.ui_back_to_session)) }
-            }, actions = { WrapControl(wrap, defaultWrap, onWrap); ConversationCopyButton(source, copyLabel) })
-        }) { padding ->
-            val current = document
-            if (current == null) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else SelectionContainer {
-                LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
-                    items(current.pages, key = { it.start }) { page ->
-                        CodeText(current.code, wrap, language !in setOf("output", "text", "diff", "patch"), page)
+        CompositionLocalProvider(LocalWorkbenchMessage provides { msg ->
+            scope.launch { dialogSnackbars.showSnackbar(msg, withDismissAction = true) }
+        }) {
+            Scaffold(
+                snackbarHost = { WorkbenchSnackbarHost(dialogSnackbars) },
+                topBar = {
+                    TopAppBar(
+                        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = {
+                            IconButton(onClick = onClose) { Icon(WorkbenchIcons.ArrowBack, tr(R.string.ui_back_to_session)) }
+                        },
+                        actions = { WrapControl(wrap, defaultWrap, onWrap); ConversationCopyButton(source, copyLabel) },
+                    )
+                },
+            ) { padding ->
+                val current = document
+                if (current == null) Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                else SelectionContainer {
+                    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
+                        items(current.pages, key = { it.start }) { page ->
+                            CodeText(current.code, wrap, language !in setOf("output", "text", "diff", "patch"), page,
+                                horizontalScrollState = sharedHorizontalScroll)
+                        }
                     }
                 }
             }

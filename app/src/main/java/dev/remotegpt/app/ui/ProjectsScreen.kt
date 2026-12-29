@@ -99,15 +99,19 @@ import dev.remotegpt.app.*
             if (profiles.isEmpty() && ws.loadingThreads) item(key = "control:syncing") {
                 SyncStatusRow(tr(R.string.ui_syncing_projects_and_sessions))
             }
-            if (profiles.isEmpty() && !ws.loadingThreads && ws.connection == ConnectionStatus.ONLINE) item(key = "control:empty") {
-                EmptyPanel(WorkbenchIcons.FolderOpen, tr(R.string.ui_add_your_project), tr(R.string.ui_choose_a_remote_working_directory_to_start), tr(R.string.ui_add_project), onAdd)
+            if (profiles.isEmpty() && !ws.loadingThreads) item(key = "control:empty") {
+                when {
+                    ws.archived -> EmptyPanel(WorkbenchIcons.Archive, tr(R.string.ui_no_archived_projects), tr(R.string.ui_no_archived_projects_body), tr(R.string.ui_back_to_recent), onExitArchive)
+                    ws.connection == ConnectionStatus.ONLINE -> EmptyPanel(WorkbenchIcons.FolderOpen, tr(R.string.ui_add_your_project), tr(R.string.ui_choose_a_remote_working_directory_to_start), tr(R.string.ui_add_project), onAdd)
+                    else -> EmptyPanel(WorkbenchIcons.Lan, tr(R.string.ui_offline_files_title), tr(R.string.ui_offline_projects_body))
+                }
             }
             val projectEntries = profiles.map { project ->
                 val threads = threadsByProject[project.path].orEmpty()
                     .sortedWith(compareByDescending<ThreadSummary> { ws.results[it.id]?.unread == true }.thenByDescending { it.updatedAt })
                 project to threads
             }
-            projectEntries.forEach { (project, threads) ->
+            projectEntries.forEachIndexed { projectIndex, (project, threads) ->
                 val open = project.path in expanded
                 val unread = threads.count { ws.results[it.id]?.unread == true }
                 val running = threads.count { ws.results[it.id]?.status == "inProgress" || it.status == "active" }
@@ -204,14 +208,24 @@ import dev.remotegpt.app.*
                                 Text(if (ws.creatingThreadCwd == project.path) tr(R.string.ui_creating) else tr(R.string.ui_new_session), style = MaterialTheme.typography.labelMedium)
                             }
                             Spacer(Modifier.weight(1f))
-                            if (threads.size > 4 || ws.nextThreads != null) TextButton(onClick = {
-                                all = if (project.path in all && ws.nextThreads == null) all - project.path else all + project.path
-                                if (ws.nextThreads != null) onMore()
-                            }, enabled = !ws.loadingThreads) { Text(if (project.path !in all) tr(R.string.ui_view_all) else if (ws.nextThreads != null) tr(R.string.ui_load_earlier) else tr(R.string.ui_collapse_list), style = MaterialTheme.typography.labelMedium) }
+                            if (threads.size > 4) {
+                                TextButton(onClick = {
+                                    all = if (project.path in all) all - project.path else all + project.path
+                                }) {
+                                    Text(if (project.path !in all) tr(R.string.ui_view_all) else tr(R.string.ui_collapse_list), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (ws.nextThreads != null && (threads.size <= 4 || project.path in all)) {
+                                TextButton(onClick = onMore, enabled = !ws.loadingThreads && ws.connection == ConnectionStatus.ONLINE) {
+                                    Text(tr(R.string.ui_load_earlier), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
                     }
                 }
-                item(key = "divider:${project.path}") { HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)) }
+                if (projectIndex < projectEntries.lastIndex) {
+                    item(key = "divider:${project.path}") { HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f)) }
+                }
             }
             if (ws.nextThreads != null) item(key = "control:more") { TextButton(onClick = onMore, enabled = !ws.loadingThreads && ws.connection == ConnectionStatus.ONLINE, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.ui_load_more_projects_and_sessions), style = MaterialTheme.typography.bodySmall) } }
         }
@@ -324,8 +338,11 @@ import dev.remotegpt.app.*
             Text(tr(R.string.ui_add_project), style = MaterialTheme.typography.titleLarge)
             Text(tr(R.string.ui_project_directory_hint), style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(name, { name = it }, enabled = !busy, modifier = Modifier.fillMaxWidth(), label = { Text(tr(R.string.ui_project_name_optional)) }, leadingIcon = { Icon(WorkbenchIcons.Project, null) }, singleLine = true)
-            OutlinedTextField(path, { path = it }, enabled = !busy, isError = error != null, modifier = Modifier.fillMaxWidth(), label = { Text(tr(R.string.ui_remote_working_directory)) }, leadingIcon = { Icon(WorkbenchIcons.FolderOpen, null) }, placeholder = { Text("/home/user/projects/app") }, singleLine = true,
-                supportingText = error?.let { { Text(it) } })
+            val trimmedPath = path.trim()
+            val invalidPathHint = if (trimmedPath.isNotEmpty() && !trimmedPath.startsWith('/')) tr(R.string.ui_path_must_start_with_slash) else null
+            val pathSupporting = error ?: invalidPathHint
+            OutlinedTextField(path, { path = it }, enabled = !busy, isError = pathSupporting != null, modifier = Modifier.fillMaxWidth(), label = { Text(tr(R.string.ui_remote_working_directory)) }, leadingIcon = { Icon(WorkbenchIcons.FolderOpen, null) }, placeholder = { Text("/home/user/projects/app") }, singleLine = true,
+                supportingText = pathSupporting?.let { { Text(it) } })
             Button(onClick = { onSave(name, path) }, enabled = !busy && path.trim().startsWith('/') && '\n' !in path && '\u0000' !in path,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(tr(if (busy) R.string.ui_creating else R.string.ui_add_project)) }
             Spacer(Modifier.height(8.dp))

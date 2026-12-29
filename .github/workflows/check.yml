@@ -26,9 +26,15 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Install Android SDK and SSH test fixture prerequisites
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          sudo apt-get update -qq
+          sudo apt-get install -y openssh-server
+          sudo mkdir -p /run/sshd
       - run: ./gradlew :codex-client:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run isolated SSH/SFTP/PTY JVM integration tests
+        run: python3 scripts/ssh_fixture.py --jvm
       - uses: actions/upload-artifact@v4
         with:
           name: ghub-debug

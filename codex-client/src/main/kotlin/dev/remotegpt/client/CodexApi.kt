@@ -5,8 +5,12 @@ import kotlinx.serialization.json.*
 class CodexApi(val rpc: RpcClient) {
     private fun configuredThread(result: JsonObject): ThreadSummary {
         val thread = threadSummary(result.obj("thread"))
-        return thread.copy(model = result.string("model") ?: thread.model,
-            reasoningEffort = result.string("reasoningEffort") ?: thread.reasoningEffort)
+        return thread.copy(
+            model = result.string("model") ?: thread.model,
+            reasoningEffort = result.string("reasoningEffort") ?: thread.reasoningEffort,
+            approvalPolicy = parseApprovalPolicy(result) ?: thread.approvalPolicy,
+            sandboxPolicy = parseSandboxPolicy(result) ?: thread.sandboxPolicy,
+        )
     }
     suspend fun threads(cursor: String? = null, archived: Boolean = false): Page<ThreadSummary> {
         val result = rpc.request("thread/list", jsonObject("limit" to JsonPrimitive(40), "cursor" to str(cursor),
@@ -50,7 +54,7 @@ class CodexApi(val rpc: RpcClient) {
         // deleted or corrupt. Require live metadata AND the explicit empty-history
         // response; do not infer lifecycle from a title or an old local cache flag.
         val metadata = try {
-            threadSummary(read(id).obj("thread"))
+            configuredThread(read(id))
         } catch (e: RpcException) {
             if (e.code == -32600 && e.message in setOf("thread not loaded: $id", "no rollout found for thread id $id")) {
                 throw ThreadUnavailable(id, e)

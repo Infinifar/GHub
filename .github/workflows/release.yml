@@ -8,7 +8,7 @@ jobs:
   verify:
     uses: ./.github/workflows/check.yml
     with:
-      allow_device_failures: true
+      allow_device_failures: false
   release:
     needs: verify
     runs-on: ubuntu-latest

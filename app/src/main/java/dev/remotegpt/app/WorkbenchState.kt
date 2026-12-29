@@ -29,7 +29,7 @@ data class TerminalPreferences(val fontSize: Float = 14f, val extraKeys: Boolean
 fun projectPath(path: String) = path.trimEnd('/').ifEmpty { if (path.startsWith('/')) "/" else "" }
 fun projectName(path: String) = projectPath(path).substringAfterLast('/').ifBlank { if (path == "/") tr(R.string.ui_root_directory) else tr(R.string.ui_ungrouped) }
 data class ProjectFiles(val path: String, val entries: List<RemoteFile> = emptyList())
-data class ThreadProblem(val detail: String, val unavailable: Boolean = false)
+data class ThreadProblem(val detail: String, val unavailable: Boolean = false, val writerConflict: Boolean = false)
 data class HostWorkspace(
     val connection: ConnectionStatus = ConnectionStatus.OFFLINE, val error: String? = null,
     val reconnectAttempt: Int = 0,
@@ -65,6 +65,7 @@ data class HostWorkspace(
     val goalBusy: Set<String> = emptySet(), val goalEditorThread: String? = null,
     val filePath: String = "", val files: List<RemoteFile> = emptyList(), val loadingFiles: Boolean = false,
     val editor: TextFile? = null, val editorText: String = "", val fileConflict: Boolean = false,
+    val loadingEditor: Boolean = false, val savingFile: Boolean = false,
     val terminals: List<TerminalTab> = emptyList(), val selectedTerminal: String? = null,
     val openingTerminalProjects: Set<String> = emptySet(),
     val loadingHistory: Boolean = false,
@@ -93,18 +94,21 @@ sealed interface ConnectionPrompt {
     data class Keyboard(val challenge: KeyboardPrompt, val answer: CompletableDeferred<List<String>>) : ConnectionPrompt
 }
 
-data class ClipboardRequest(val text: String?, val pasteInto: TerminalSession? = null)
+data class ClipboardRequest(val text: String?, val pasteInto: TerminalSession? = null, val fromRemote: Boolean = false)
 data class ArchiveUndo(val host: String, val summary: ThreadSummary,
     val token: String = java.util.UUID.randomUUID().toString()) {
     val thread get() = summary.id
     val title get() = summary.title
 }
+data class ProjectHideUndo(val host: String, val project: ProjectProfile,
+    val token: String = java.util.UUID.randomUUID().toString())
 data class WorkbenchState(
     val profiles: List<HostProfile> = emptyList(), val activeHost: String? = null,
     val workspaces: Map<String, HostWorkspace> = emptyMap(), val tab: WorkspaceTab = WorkspaceTab.SESSIONS,
-    val theme: String = "system", val backgroundKeepAlive: Boolean = false, val prompt: ConnectionPrompt? = null, val message: String? = null,
+    val theme: String = "system", val backgroundKeepAlive: Boolean = false, val keepAliveRequested: Boolean = false,
+    val prompt: ConnectionPrompt? = null, val message: String? = null,
     val previewImage: String? = null, val clipboardRequest: ClipboardRequest? = null,
-    val archiveUndo: ArchiveUndo? = null,
+    val archiveUndo: ArchiveUndo? = null, val projectHideUndo: ProjectHideUndo? = null,
     /** Every tray navigation, including repeated opens of the same thread. */
     val notificationNavigationId: String? = null,
     val terminalPreferences: TerminalPreferences = TerminalPreferences(),

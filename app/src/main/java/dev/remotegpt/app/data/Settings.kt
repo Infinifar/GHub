@@ -27,8 +27,8 @@ private val Context.settingsStore by preferencesDataStore("settings")
 class Settings(private val context: Context) {
     suspend fun results(host: String): Map<String, ResultReceipt> = context.settingsStore.data.first()[stringPreferencesKey("results:${host}")]
         ?.let { runCatching { wireJson.decodeFromString<Map<String, ResultReceipt>>(it) }.getOrNull() }.orEmpty()
-    suspend fun results(host: String, value: Map<String, ResultReceipt>) {
-        context.settingsStore.edit { it[stringPreferencesKey("results:${host}")] = wireJson.encodeToString(value) }
+    suspend fun clearLegacyResults(host: String) {
+        context.settingsStore.edit { it.remove(stringPreferencesKey("results:${host}")) }
     }
     val theme = context.settingsStore.data.map { it[stringPreferencesKey("theme")] ?: "system" }
     val terminal = context.settingsStore.data.map {
@@ -77,10 +77,24 @@ class Settings(private val context: Context) {
     } }
     private fun hostKey(host: String, port: Int, route: String = "") =
         stringPreferencesKey(hostKeyPreferenceName(host, port, route))
+    private fun hostKeyAlg(host: String, port: Int, route: String = "") =
+        stringPreferencesKey(hostKeyPreferenceName(host, port, route) + ":alg")
     suspend fun fingerprint(host: String, port: Int, route: String = ""): String? =
         context.settingsStore.data.first()[hostKey(host, port, route)]
-    suspend fun trust(host: String, port: Int, fingerprint: String, route: String = "") {
-        context.settingsStore.edit { it[hostKey(host, port, route)] = fingerprint }
+    suspend fun hostKeyAlgorithms(host: String, port: Int, route: String = ""): List<String> {
+        val stored = context.settingsStore.data.first()[hostKeyAlg(host, port, route)] ?: return emptyList()
+        return when (stored.uppercase()) {
+            "EDDSA", "ED25519", "SSH-ED25519" -> listOf("ssh-ed25519")
+            "EC", "ECDSA" -> listOf("ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")
+            "RSA" -> listOf("rsa-sha2-512", "rsa-sha2-256")
+            else -> listOf(stored)
+        }
+    }
+    suspend fun trust(host: String, port: Int, fingerprint: String, route: String = "", algorithm: String = "") {
+        context.settingsStore.edit {
+            it[hostKey(host, port, route)] = fingerprint
+            if (algorithm.isNotBlank()) it[hostKeyAlg(host, port, route)] = algorithm
+        }
     }
     suspend fun removeHost(host: String, unusedHostKeys: Set<String> = emptySet()) {
         context.settingsStore.edit { prefs ->
@@ -94,7 +108,10 @@ class Settings(private val context: Context) {
             }
             val reconnectKey = stringSetPreferencesKey("reconnect_hosts")
             prefs[reconnectKey]?.let { current -> prefs[reconnectKey] = current - host }
-            unusedHostKeys.forEach { name -> prefs.remove(stringPreferencesKey(name)) }
+            unusedHostKeys.forEach { name ->
+                prefs.remove(stringPreferencesKey(name))
+                prefs.remove(stringPreferencesKey("$name:alg"))
+            }
         }
     }
 }
