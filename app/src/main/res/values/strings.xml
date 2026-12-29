@@ -44,8 +44,6 @@
     <string name="ui_save_failed" formatted="false">Save failed</string>
     <string name="ui_unknown" formatted="false">Unknown</string>
     <string name="ui_unsupported_cli_version_the_minimum_is_the">Unsupported CLI version: %1$s. The minimum is %2$s. The remote installation will not be changed.</string>
-    <string name="ui_app_server_did_not_report_a_version">App Server did not report a version. The minimum is %1$s. The remote installation will not be changed.</string>
-    <string name="ui_unsupported_app_server_version_the_minimum_is">Unsupported App Server version: %1$s. The minimum is %2$s. The remote installation will not be changed.</string>
     <string name="ui_the_socket_did_not_report_a_supported">The socket did not report a supported App Server version: %1$s. The minimum is %2$s.</string>
     <string name="ui_custom_model_provider" formatted="false">Custom model provider</string>
     <string name="ui_run_codex_login_on_the_server_first" formatted="false">Run codex login on the server first</string>
@@ -86,9 +84,9 @@
     <string name="ui_slash_plan_description" formatted="false">Use plan mode for the next message</string>
     <string name="ui_slash_goal_description" formatted="false">Edit this session\'s goal</string>
     <string name="ui_run_slash_command" formatted="false">Run slash command</string>
-    <string name="ui_queue_count" formatted="false">%1$d queued</string>
+    <string name="ui_queue_count">%1$d queued</string>
     <string name="ui_queue_waiting" formatted="false">Messages send in order after the current task finishes.</string>
-    <string name="ui_queue_attachments" formatted="false">%1$d attachments</string>
+    <string name="ui_queue_attachments">%1$d attachments</string>
     <string name="ui_queue_short" formatted="false">Queue</string>
     <string name="ui_steer_short" formatted="false">Guide</string>
     <string name="ui_queue_message" formatted="false">Queue message</string>
@@ -188,7 +186,7 @@
     <string name="ui_executable_path" formatted="false">Executable path</string>
     <string name="ui_default_working_directory" formatted="false">Default working directory</string>
     <string name="ui_service_socket_path_optional" formatted="false">Service socket path (optional)</string>
-    <string name="ui_leave_empty_to_use_the_default_shared" formatted="false">Leave empty to use the default shared service.</string>
+    <string name="ui_leave_empty_to_use_the_default_shared" formatted="false">Leave blank to use the default shared socket. ChatGPT Desktop and the Codex daemon use the same ~/.codex directory for the same remote user.</string>
     <string name="ui_credentials_are_encrypted_on_this_device_host" formatted="false">Credentials are encrypted on this device. Host fingerprints are verified when connecting.</string>
     <string name="ui_delete_server_connection" formatted="false">Delete server connection</string>
     <string name="ui_delete_server_connection_160" formatted="false">Delete server connection?</string>
@@ -420,7 +418,7 @@
     <string name="ui_rename_project" formatted="false">Rename project</string>
     <string name="ui_project_name" formatted="false">Project name</string>
     <string name="ui_set_up_the_official_daemon" formatted="false">Set up the official daemon</string>
-    <string name="ui_this_runs_codex_app_server_daemon_bootstrap" formatted="false">This runs codex app-server daemon bootstrap on the current host to install the official service configuration. It does not upgrade Codex or stop existing tasks.</string>
+    <string name="ui_this_runs_codex_app_server_daemon_bootstrap" formatted="false">GHub will check the default shared socket again. If no App Server is listening, it will run codex app-server daemon bootstrap and then reconnect.</string>
     <string name="ui_set_up_and_connect" formatted="false">Set up and connect</string>
     <string name="ui_image_preview" formatted="false">Image preview</string>
     <string name="ui_remote_image_preview" formatted="false">Remote image preview</string>
@@ -443,6 +441,8 @@
     <string name="ui_model_default">Model default</string>
     <string name="ui_uncertain_delivery">Delivery is unconfirmed. Check the session history before sending again.</string>
     <string name="ui_thread_unavailable_detail">This session was not found on the server. It may not have been created successfully. Local drafts and cached messages are preserved.</string>
+    <string name="ui_session_active_on_another_client">Session in use by another client</string>
+    <string name="ui_thread_active_writer">This session is running on your computer or another client. Wait for it to finish or close it there, then try again.</string>
     <string name="task_running">Running</string>
     <string name="task_completed">Completed</string>
     <string name="task_failed">Failed</string>
@@ -638,7 +638,9 @@
     <string name="ui_copy_too_long">This content is too long for the clipboard.</string>
     <string name="ui_unsupported_timeline_item">Unsupported item type: %1$s</string>
     <string name="ui_host_key_rejected_error">Host fingerprint was not confirmed. Verify it and reconnect manually.</string>
-    <string name="ui_daemon_not_running_error">The official App Server is not running. Set up the background service in server settings.</string>
+    <string name="ui_daemon_not_running_error">No App Server is listening on the default shared socket. Set up the background service to connect.</string>
+    <string name="ui_shared_socket_unavailable">GHub could not reach the configured App Server socket. Check the socket path and make sure its App Server is running, then retry.</string>
+    <string name="ui_shared_socket_in_use">Another App Server already owns the shared socket, and GHub could not connect to it. Wait for that service to become ready, then retry.</string>
     <string name="ui_remote_command_failed_error">Remote command failed. Check the Codex executable path and service status.</string>
     <string name="ui_remote_command_timeout_error">Remote command timed out. Checking connection.</string>
     <string name="ui_proxy_connect_failed_error">Could not connect to the App Server proxy. Check service status and version.</string>
@@ -653,4 +655,69 @@
     <string name="ui_unsupported_text_encoding_error">Only UTF-8 text is supported. Download the file to open it with its encoding.</string>
     <string name="ui_text_exceeds_save_limit_error">Text exceeds 1 MiB.</string>
     <string name="ui_preview_too_large_error">File exceeds the preview size limit. Download it to your device to open.</string>
+    <string name="ui_output_limit_exceeded_error">File or output exceeds the size limit.</string>
+    <string name="ui_clear_draft_before_editing_queued">Clear or send your current draft before editing a queued message.</string>
+    <string name="ui_open_external_link">Open external link?</string>
+    <string name="ui_open_link">Open link</string>
+    <string name="ui_unsupported_link_scheme">This link type cannot be opened.</string>
+    <string name="ui_cannot_open_link">No app is available to open this link.</string>
+    <string name="ui_approval_command_truncated">Preview truncated (%1$d lines total). Expand to review the full command before allowing.</string>
+    <string name="ui_approval_hidden_chars_warning">Command contains hidden control or bidirectional text characters.</string>
+    <string name="ui_host_key_route">Via jump route: %1$s</string>
+    <string name="ui_clipboard_remote_origin">Requested by remote terminal (%1$d chars)</string>
+    <string name="ui_clipboard_preview_truncated">Showing first %1$d of %2$d characters.</string>
+    <string name="ui_clipboard_paste_newline_warning">Clipboard contains line breaks and may run immediately in the terminal.</string>
+    <string name="ui_clipboard_empty">Clipboard is empty.</string>
+    <string name="ui_permission_danger_confirm_title">Enable unrestricted permissions?</string>
+    <string name="ui_permission_danger_confirm_body">This lets the remote agent access files or run commands without normal confirmation prompts.</string>
+    <string name="ui_loading_directory">Loading directory…</string>
+    <string name="ui_offline_files_title">Server offline</string>
+    <string name="ui_offline_files_body">Connect to this server to browse and edit remote files.</string>
+    <string name="ui_no_archived_projects">No archived sessions</string>
+    <string name="ui_no_archived_projects_body">Archived sessions from this server will appear here.</string>
+    <string name="ui_offline_projects_body">Connect to load sessions and projects from this server.</string>
+    <string name="ui_path_must_start_with_slash">Path must start with /</string>
+    <string name="ui_disconnect_confirm_title">Disconnect from server?</string>
+    <string name="ui_disconnect_confirm_body">Open terminal sessions will close. Running remote tasks will continue on the server.</string>
+    <string name="ui_show_secret">Show secret</string>
+    <string name="ui_hide_secret">Hide secret</string>
+    <string name="ui_retry_upload">Retry upload</string>
+    <string name="ui_attachment_failed_hint">Remove or retry failed attachments before sending.</string>
+    <string name="ui_goal_budget_invalid">Enter a positive token budget.</string>
+    <string name="ui_goal_readonly_hint">Read-only while offline or viewing an archived session.</string>
+    <string name="ui_done">Done</string>
+    <string name="ui_expanded">Expanded</string>
+    <string name="ui_collapsed">Collapsed</string>
+    <plurals name="ui_queue_attachments_count">
+        <item quantity="one">%1$d attachment</item>
+        <item quantity="other">%1$d attachments</item>
+    </plurals>
+    <plurals name="ui_servers_count">
+        <item quantity="one">%1$d server</item>
+        <item quantity="other">%1$d servers</item>
+    </plurals>
+    <plurals name="ui_hops_count">
+        <item quantity="one">%1$d hop</item>
+        <item quantity="other">%1$d hops</item>
+    </plurals>
+    <plurals name="ui_failed_operations_count">
+        <item quantity="one">%1$d failed operation · View details</item>
+        <item quantity="other">%1$d failed operations · View details</item>
+    </plurals>
+    <plurals name="ui_commands_run_count">
+        <item quantity="one">%1$d command run · View details</item>
+        <item quantity="other">%1$d commands run · View details</item>
+    </plurals>
+    <plurals name="ui_events_count">
+        <item quantity="one">%1$d event · View details</item>
+        <item quantity="other">%1$d events · View details</item>
+    </plurals>
+    <plurals name="ui_goal_tokens_count">
+        <item quantity="one">%1$d token used</item>
+        <item quantity="other">%1$d tokens used</item>
+    </plurals>
+    <plurals name="ui_editor_lines_count">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
 </resources>

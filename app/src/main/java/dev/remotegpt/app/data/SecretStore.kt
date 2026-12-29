@@ -13,6 +13,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 class SecretStore(context: Context) {
@@ -23,6 +25,7 @@ class SecretStore(context: Context) {
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
             generateKey()
         }
@@ -44,4 +47,8 @@ class SecretStore(context: Context) {
         return Credential(json.optString("key"), json.optString("password"), json.optString("passphrase"))
     }
     fun remove(id: String) { check(prefs.edit().remove(id).commit()) { tr(R.string.ui_could_not_remove_credentials) } }
+
+    suspend fun saveAsync(id: String, secret: Credential) = withContext(Dispatchers.IO) { save(id, secret) }
+    suspend fun readAsync(id: String): Credential = withContext(Dispatchers.IO) { read(id) }
+    suspend fun removeAsync(id: String) = withContext(Dispatchers.IO) { remove(id) }
 }

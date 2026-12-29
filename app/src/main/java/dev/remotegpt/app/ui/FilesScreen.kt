@@ -4,10 +4,12 @@ package dev.remotegpt.app.ui
 import dev.remotegpt.app.tr
 import dev.remotegpt.app.R
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -19,14 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.remotegpt.app.*
 import dev.remotegpt.client.*
+import java.util.Locale
 
 @Composable fun FilesScreen(state: WorkbenchState, vm: WorkbenchViewModel, snackbar: SnackbarHostState? = null, onDownload: (RemoteFile) -> Unit) {
     val ws = state.workspace
@@ -34,6 +40,11 @@ import dev.remotegpt.client.*
     var directoryActions by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf<RemoteFile?>(null) }
     var discard by remember { mutableStateOf(false) }
+    val projectRoot = ws.selectedProject?.let(::projectPath)
+    val canAscendInsideProject = ws.editor == null && projectRoot != null && ws.filePath.startsWith("$projectRoot/") && ws.filePath != projectRoot
+    BackHandler(canAscendInsideProject) {
+        vm.listFiles(ws.filePath.trimEnd('/').substringBeforeLast('/', "").ifBlank { "/" })
+    }
     Column(Modifier.fillMaxSize()) {
         // Directory tools sit with the path they act on; the app bar keeps workspace navigation.
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -46,6 +57,7 @@ import dev.remotegpt.client.*
                 Icon(WorkbenchIcons.FolderOpen, tr(R.string.ui_directory), Modifier.size(20.dp))
             }
         }
+        if (ws.loadingEditor) LinearProgressIndicator(Modifier.fillMaxWidth())
         PullToRefreshBox(
             isRefreshing = ws.loadingFiles && ws.files.isNotEmpty(),
             onRefresh = { vm.listFiles() },
@@ -54,13 +66,20 @@ import dev.remotegpt.client.*
             when {
                 ws.files.isEmpty() && ws.loadingFiles -> EmptyPanel(
                     WorkbenchIcons.Refresh,
-                    tr(R.string.ui_connecting_to_remote_files),
-                    tr(R.string.ui_this_directory_will_load_automatically_when_the),
+                    if (ws.connection == ConnectionStatus.ONLINE) tr(R.string.ui_loading_directory) else tr(R.string.ui_connecting_to_remote_files),
+                    if (ws.connection == ConnectionStatus.ONLINE) ws.filePath else tr(R.string.ui_this_directory_will_load_automatically_when_the),
+                )
+                ws.files.isEmpty() && ws.connection != ConnectionStatus.ONLINE -> EmptyPanel(
+                    WorkbenchIcons.FolderOpen,
+                    tr(R.string.ui_offline_files_title),
+                    tr(R.string.ui_offline_files_body),
+                    action = if (ws.connection.busy) null else tr(R.string.ui_connect),
+                    onAction = { vm.connect() },
                 )
                 ws.files.isEmpty() -> EmptyPanel(
                     WorkbenchIcons.FolderOpen,
                     tr(R.string.ui_this_directory_is_empty),
-                    tr(if (ws.connection == ConnectionStatus.ONLINE) R.string.ui_empty_directory_hint else R.string.ui_connect_to_browse_files_edit_text_or),
+                    tr(R.string.ui_empty_directory_hint),
                 )
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
@@ -97,7 +116,7 @@ import dev.remotegpt.client.*
             SheetAction(tr(R.string.ui_project_root), WorkbenchIcons.Home) { directoryActions = false; vm.listFiles(ws.selectedProject) }
         }
     }
-    if (goTo) TextPrompt(tr(R.string.ui_open_remote_directory), tr(R.string.ui_absolute_path), ws.filePath, onDismiss = { goTo = false }, onConfirm = { vm.listFiles(it); goTo = false }, validate = { it.startsWith('/') })
+    if (goTo) TextPrompt(tr(R.string.ui_open_remote_directory), tr(R.string.ui_absolute_path), ws.filePath, onDismiss = { goTo = false }, onConfirm = { vm.listFiles(it); goTo = false }, validate = { it.startsWith('/') }, invalidHint = tr(R.string.ui_path_must_start_with_slash))
     options?.let { file -> WorkbenchBottomSheet(onDismissRequest = { options = null }) {
         // Same layout as every action sheet: title aligned with the action icons.
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -107,12 +126,16 @@ import dev.remotegpt.client.*
             else {
                 if (imageName(file.name)) SheetAction(tr(R.string.ui_preview_image), WorkbenchIcons.Image) { vm.previewImage(file.path); options = null }
                 if (editableTextCandidate(file)) SheetAction(tr(R.string.ui_edit_text), WorkbenchIcons.Edit) { vm.editFile(file.path); options = null }
-                SheetAction(tr(R.string.ui_attach_to_this_session), WorkbenchIcons.AttachFile) { vm.attachRemote(file); options = null }
+                if (ws.selectedThread != null) SheetAction(tr(R.string.ui_attach_to_this_session), WorkbenchIcons.AttachFile) { vm.attachRemote(file); options = null }
                 SheetAction(tr(R.string.ui_download_to_device), WorkbenchIcons.Download) { onDownload(file); options = null }
             }
         }
     } }
     ws.editor?.let { file ->
+        val fileName = file.path.substringAfterLast('/')
+        if (fileName.startsWith(".env") || fileName.endsWith(".key") || fileName.endsWith(".pem")) {
+            SecureScreenEffect()
+        }
         val dirty = ws.editorText != file.text
         val lineCount = remember(ws.editorText) { ws.editorText.count { it == '\n' } + 1 }
         val close = { if (dirty) discard = true else vm.closeEditor() }
@@ -123,9 +146,9 @@ import dev.remotegpt.client.*
                     TopAppBar(
                         title = {
                             Column {
-                                Text(file.path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                Text(fileName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium)
-                                val linesLabel = tr(R.string.ui_editor_line_count, lineCount)
+                                val linesLabel = trq(R.plurals.ui_editor_lines_count, lineCount)
                                 Text(
                                     if (dirty) "${tr(R.string.ui_unsaved_changes)} · $linesLabel" else linesLabel,
                                     maxLines = 1,
@@ -134,17 +157,21 @@ import dev.remotegpt.client.*
                                 )
                             }
                         },
-                        navigationIcon = { IconButton(onClick = close) { Icon(WorkbenchIcons.ArrowBack, tr(R.string.ui_back_to_files)) } },
+                        navigationIcon = { IconButton(onClick = close, enabled = !ws.savingFile) { Icon(WorkbenchIcons.ArrowBack, tr(R.string.ui_back_to_files)) } },
                         actions = {
                             Button(
                                 onClick = { vm.saveFile() },
-                                enabled = dirty && ws.connection == ConnectionStatus.ONLINE,
+                                enabled = dirty && !ws.savingFile && ws.connection == ConnectionStatus.ONLINE,
                                 modifier = Modifier.padding(end = 12.dp).heightIn(min = 40.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             ) {
-                                Icon(WorkbenchIcons.Save, null, Modifier.size(16.dp))
+                                if (ws.savingFile) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(WorkbenchIcons.Save, null, Modifier.size(16.dp))
+                                }
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr(R.string.ui_save))
+                                Text(tr(if (ws.savingFile) R.string.ui_saving else R.string.ui_save))
                             }
                         },
                     )
@@ -154,15 +181,45 @@ import dev.remotegpt.client.*
                 OutlinedTextField(
                     value = ws.editorText,
                     onValueChange = vm::editorText,
-                    modifier = Modifier.fillMaxSize().padding(padding).navigationBarsPadding(),
+                    enabled = !ws.savingFile,
+                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).padding(horizontal = 12.dp, vertical = 8.dp),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false,
+                        capitalization = KeyboardCapitalization.None,
+                    ),
                 )
             }
         }
-        if (ws.fileConflict) AlertDialog(onDismissRequest = {}, title = { Text(tr(R.string.ui_remote_file_changed)) }, text = { Text(tr(R.string.ui_the_file_changed_after_you_opened_it)) },
-            confirmButton = { TextButton(onClick = { vm.saveFile(overwrite = true) }) { Text(tr(R.string.ui_overwrite_remote_file)) } }, dismissButton = { TextButton(onClick = { vm.editFile(file.path) }) { Text(tr(R.string.ui_reload)) } })
-        if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text(tr(R.string.ui_discard_unsaved_changes)) },
-            confirmButton = { TextButton(onClick = { discard = false; vm.closeEditor() }) { Text(tr(R.string.ui_discard_changes)) } }, dismissButton = { TextButton(onClick = { discard = false }) { Text(tr(R.string.ui_keep_editing)) } })
+        if (ws.fileConflict) AlertDialog(
+            onDismissRequest = vm::dismissFileConflict,
+            title = { Text(tr(R.string.ui_remote_file_changed)) },
+            text = { Text(tr(R.string.ui_the_file_changed_after_you_opened_it)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.saveFile(overwrite = true) },
+                    enabled = !ws.savingFile,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(tr(R.string.ui_overwrite_remote_file)) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = vm::dismissFileConflict) { Text(tr(R.string.ui_keep_editing)) }
+                    TextButton(onClick = { vm.editFile(file.path) }, enabled = !ws.savingFile) { Text(tr(R.string.ui_reload)) }
+                }
+            },
+        )
+        if (discard) AlertDialog(
+            onDismissRequest = { discard = false },
+            title = { Text(tr(R.string.ui_discard_unsaved_changes)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { discard = false; vm.closeEditor() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(tr(R.string.ui_discard_changes)) }
+            },
+            dismissButton = { TextButton(onClick = { discard = false }) { Text(tr(R.string.ui_keep_editing)) } },
+        )
     }
 }
 
@@ -196,9 +253,10 @@ import dev.remotegpt.client.*
                 Icon(WorkbenchIcons.ChevronRight, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box(
-                modifier = Modifier.heightIn(min = 40.dp).clip(MaterialTheme.shapes.extraSmall)
+                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 40.dp).clip(MaterialTheme.shapes.extraSmall)
+                    .semantics { if (label == "/") contentDescription = tr(R.string.ui_root_directory) }
                     .clickable(enabled = !current, role = Role.Button) { onNavigate(targetPath) }
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -232,7 +290,21 @@ private fun supportingLine(text: String?): (@Composable () -> Unit)? {
     return { Text(text, maxLines = 1) }
 }
 
-private fun formatSize(size: Long) = when { size >= 1_048_576 -> "%.1f MiB".format(size / 1_048_576.0); size >= 1024 -> "%.1f KiB".format(size / 1024.0); else -> "${size} B" }
+private fun formatSize(size: Long): String = formatByteSize(size)
+
+internal fun formatByteSize(bytes: Long): String {
+    val value = bytes.coerceAtLeast(0L)
+    if (value < 1024L) return "$value B"
+    val units = arrayOf("KB", "MB", "GB", "TB")
+    var scaled = value.toDouble()
+    var index = -1
+    while (scaled >= 1024.0 && index < units.lastIndex) {
+        scaled /= 1024.0
+        index++
+    }
+    val format = if (scaled >= 100.0) "%.0f %s" else "%.1f %s"
+    return String.format(Locale.getDefault(), format, scaled, units[index])
+}
 
 private val knownTextBaseNames = setOf(
     "dockerfile", "makefile", "gnumakefile", "cmakelists.txt", "justfile", "procfile",
