@@ -21,16 +21,12 @@ class WorkbenchDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun emptyWorkspaceOffersHostSetupAndAccessibleEditor() {
-        compose.onNodeWithText(tr(R.string.ui_open_settings)).assertIsDisplayed().performClick()
-        compose.onAllNodesWithText(tr(R.string.ui_servers)).onLast().assertIsDisplayed().performClick()
         compose.onNodeWithText(tr(R.string.ui_add_server)).assertIsDisplayed().performClick()
         compose.onNodeWithText(tr(R.string.ui_connection_name)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_host_address)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_username)).performScrollTo().assertIsDisplayed()
         compose.waitUntil { compose.onAllNodes(hasText(tr(R.string.ui_save_connection)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(tr(R.string.ui_back_to_servers)).performClick()
-        compose.onNodeWithContentDescription(tr(R.string.ui_back)).performClick()
-        compose.onNodeWithContentDescription(tr(R.string.ui_back)).performClick()
         compose.onNodeWithText(tr(R.string.ui_connect_your_development_machine)).assertIsDisplayed()
     }
 
