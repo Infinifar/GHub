@@ -28,11 +28,15 @@ class ProxyTransport(private val ssh: SshConnection) : MessageTransport {
             ensureActive()
             val channel = ssh.proxy().also { command = it }
             // Always drain stderr separately. It must never enter the JSON/WebSocket parser.
-            ioScope.launch { runCatching { val bytes = ByteArray(4096); while (channel.errorStream.read(bytes) >= 0) Unit } }
-            val stream = StreamSocket(channel.inputStream, channel.outputStream) { channel.close() }
+            val diagnostics = ioScope.async { runCatching { drainSocketDiagnostics(channel.errorStream) }.getOrNull() }
+            val upgraded = AtomicBoolean(false)
+            val stream = StreamSocket(channel.inputStream, channel.outputStream) {
+                // During a failed upgrade the CLI can still be writing its explanation to stderr.
+                if (upgraded.get()) channel.close()
+            }
             val draft = Draft_6455(emptyList(), listOf(Protocol("")), MAX_FRAME_BYTES)
             val ws = object : WebSocketClient(URI("ws://localhost/"), draft) {
-                override fun onOpen(handshakedata: ServerHandshake?) = Unit
+                override fun onOpen(handshakedata: ServerHandshake?) { upgraded.set(true) }
                 override fun onMessage(message: String) = onMessage.invoke(message)
                 override fun onClose(code: Int, reason: String?, remote: Boolean) = onClosed(ProxyClosed(code, remote,
                     reason?.contains("pong", ignoreCase = true) == true))
@@ -48,8 +52,10 @@ class ProxyTransport(private val ssh: SshConnection) : MessageTransport {
             ws.connectionLostTimeout = 30
             socket = ws
             if (!ws.connectBlocking(20, TimeUnit.SECONDS)) {
+                val failure = withTimeoutOrNull(1_000) { diagnostics.await() }
                 close()
-                throw ClientStateException(ClientErrorCode.PROXY_CONNECT_FAILED, "Could not connect to Codex App Server proxy")
+                throw failure?.exception()
+                    ?: ClientStateException(ClientErrorCode.PROXY_CONNECT_FAILED, "Could not connect to Codex App Server proxy")
             }
             ensureActive()
         } catch (e: Throwable) {
