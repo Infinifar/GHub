@@ -34,13 +34,18 @@ class RpcClient(private val transport: MessageTransport, private val timeoutMs: 
         private set
 
     suspend fun connect(): JsonObject {
-        transport.connect(::receive, ::disconnected)
-        val initialized = request("initialize", buildJsonObject {
-            putJsonObject("clientInfo") { put("name", "remote_gpt_android"); put("title", "GHub"); put("version", clientVersion) }
-            putJsonObject("capabilities") { put("experimentalApi", true) }
-        })
-        send(buildJsonObject { put("method", "initialized"); putJsonObject("params") {} }.toString())
-        return initialized
+        try {
+            transport.connect(::receive, ::disconnected)
+            val initialized = request("initialize", buildJsonObject {
+                putJsonObject("clientInfo") { put("name", "remote_gpt_android"); put("title", "GHub"); put("version", clientVersion) }
+                putJsonObject("capabilities") { put("experimentalApi", true) }
+            })
+            send(buildJsonObject { put("method", "initialized"); putJsonObject("params") {} }.toString())
+            return initialized
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
     }
 
     suspend fun request(method: String, params: JsonObject = JsonObject(emptyMap()), mutation: Boolean = false): JsonObject {
@@ -54,8 +59,14 @@ class RpcClient(private val transport: MessageTransport, private val timeoutMs: 
             if (closed.get()) throw ClientStateException(ClientErrorCode.CONNECTION_CLOSED, "Connection is closed")
             send(buildJsonObject { put("id", id); put("method", method); put("params", params) }.toString())
             return withTimeout(timeoutMs) { deferred.await() }.also { outcome = "ok" }
-        } catch (e: RpcException) { throw RpcException(e.code, e.message.orEmpty(), method)
-        } catch (e: Throwable) {
+        } catch (e: RpcException) {
+            throw RpcException(e.code, e.message.orEmpty(), method)
+        } catch (e: TimeoutCancellationException) {
+            if (mutation) throw UncertainDelivery(method, e)
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             if (mutation) throw UncertainDelivery(method, e)
             throw e
         } finally {
@@ -172,7 +183,7 @@ class RpcClient(private val transport: MessageTransport, private val timeoutMs: 
                 pending.remove(id.jsonPrimitive.content)?.let { waiter ->
                     if (msg["error"] is JsonObject) {
                         val error = msg.obj("error")
-                        waiter.completeExceptionally(RpcException(error["code"]?.jsonPrimitive?.intOrNull ?: -1, error.string("message") ?: "请求失败"))
+                        waiter.completeExceptionally(RpcException(error["code"]?.jsonPrimitive?.intOrNull ?: -1, error.string("message") ?: "Request failed"))
                     } else waiter.complete(msg["result"] as? JsonObject ?: JsonObject(emptyMap()))
                 }
             }

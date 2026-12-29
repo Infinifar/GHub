@@ -36,6 +36,20 @@ python3 scripts/test_fixture_safety.py    # 测试环境与清理选择器检查
 
 `ssh_fixture.py` 同时运行审批与问答探针；问答探针仅在私有 fixture 中启用 `default_mode_request_user_input`，不改动用户配置。`UserQuestionsDeviceTest` 验证明确选择后提交、自由输入、页面恢复、秘密答案不保存和历史问答展示。
 
+### 共享控制 Socket 手动验收
+
+使用独立 Linux 测试用户或可丢弃的主机，以及独立 Android 预览包。准备 Codex 0.180.0，在桌面端和 GHub 使用同一个测试 SSH 用户。第一至第三项将 GHub 的服务 Socket 路径留空。
+
+| 场景 | 操作与预期 |
+|---|---|
+| 仅 ChatGPT 桌面端 | 通过桌面端 SSH 连接测试主机，创建一条测试会话。确认测试用户仅有桌面端持有默认 Socket。GHub 连接后应看到并能打开同一条会话。 |
+| 仅 Codex daemon | 退出测试桌面连接并用 `codex app-server daemon bootstrap` 启动常驻服务。在主机用 `codex --remote unix://` 创建测试会话。GHub 应能连接并打开该会话。 |
+| 默认 Socket 空闲 | 关闭测试桌面连接与测试 daemon。GHub 首次连接时应提供配置入口。确认一次后应执行 bootstrap 并自动重连。 |
+| 自定义 Socket | 在可丢弃主机上用 `codex app-server --listen unix:///absolute/path/to/app-server.sock` 启动独立监听，在 GHub 填入同一个绝对路径。核对 GHub 接入指定服务，并确认把路径改成不存在的地址时会提示检查该路径。 |
+| 会话写入冲突 | 在测试用户的两个 App Server 进程间共用会话库，使用不同的 Socket。让其中一个持有测试会话的写入权，再让 GHub 连另一个 Socket 并打开同一会话。服务端返回写入冲突时，GHub 应提示等待或关闭持有者。连接应保持在线，释放写入权后可手动重试。 |
+
+如需检查启动竞争，在 GHub 显示配置入口后先让另一个 App Server 建立默认监听，再确认配置。预期 GHub 复用现在的服务，或给出 Socket 已占用的提示。记录测试版本、实际 Socket、`daemon version` 结果和 GHub 的最终状态。真实 ChatGPT 桌面端场景需要单独完成并记录。
+
 ## Android 完整工作流
 
 使用可丢弃的 API 35 模拟器；脚本会清空所安装测试包的数据。测试主机还需要 `vim` 和 `tmux`。
@@ -89,8 +103,8 @@ ANDROID_SERIAL=emulator-5556 python3 scripts/release_device_check.py
 
 | 任务 | 环境与内容 |
 |---|---|
-| `build` | JVM 单元测试、Lint、Debug 和 instrumentation APK 构建 |
-| `device` | API 29、35、36 模拟器上的常规设备回归 |
+| `build` | JVM 单元测试、隔离 SSH/SFTP/PTY 集成测试、Lint、Debug 和 instrumentation APK 构建 |
+| `device` | API 29、35 模拟器上的常规设备回归 |
 | `release-device` | API 35 上的精简 Release、临时 SSH 与界面检查 |
 | `release` | 发布标签触发；前述检查通过后构建签名 APK、验证签名并上传附件 |
 
