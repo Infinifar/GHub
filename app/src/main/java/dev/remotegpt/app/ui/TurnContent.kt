@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,11 +176,11 @@ import dev.remotegpt.client.*
         else -> TaskStatus.UNKNOWN
     }
     val summary = when {
-        failures.isNotEmpty() -> tr(R.string.ui_failed_operations_view_details, failures.size)
+        failures.isNotEmpty() -> trq(R.plurals.ui_failed_operations_count, failures.size)
         unknown -> tr(R.string.ui_execution_details_includes_unsupported_types)
         active -> tr(R.string.ui_output_receiving)
-        commands > 0 -> tr(R.string.ui_commands_run_view_details, commands)
-        else -> tr(R.string.ui_events_view_details, steps.size)
+        commands > 0 -> trq(R.plurals.ui_commands_run_count, commands)
+        else -> trq(R.plurals.ui_events_count, steps.size)
     }
     // While a turn runs, the command in flight says more than event counts do.
     val runningCommand = if (!active) null else steps.lastOrNull { it.kind == "commandExecution" && !it.complete }
@@ -191,6 +193,7 @@ import dev.remotegpt.client.*
         Column {
             Row(
                 Modifier.fillMaxWidth()
+                    .semantics { stateDescription = if (expanded) tr(R.string.ui_expanded) else tr(R.string.ui_collapsed) }
                     .clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_execution_details) else tr(R.string.ui_view_execution_details)) { expanded = !expanded }
                     .heightIn(min = 52.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -208,7 +211,7 @@ import dev.remotegpt.client.*
                 }
                 // "Synced" is the quiet default, and a live turn already shows its spinner.
                 if (syncing || !connected) OutputSyncBadge(active = active, syncing = syncing, connected = connected)
-                DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, if (expanded) tr(R.string.ui_collapse) else tr(R.string.ui_expand),
+                DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, null,
                     MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Disclosure(expanded) {
@@ -239,7 +242,8 @@ import dev.remotegpt.client.*
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))) {
         Column {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { stateDescription = if (expanded) tr(R.string.ui_expanded) else tr(R.string.ui_collapsed) }
+                .clickable(role = Role.Button, onClickLabel = if (expanded) tr(R.string.ui_collapse_details) else tr(R.string.ui_expand_details)) { expanded = !expanded }
                 .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed || items.any { !it.complete }) TaskStatusIcon(if (failed) TaskStatus.FAILED else TaskStatus.RUNNING)
@@ -248,7 +252,7 @@ import dev.remotegpt.client.*
                         style = MaterialTheme.typography.labelMedium)
                     ChangeCounts(total)
                 }
-                DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, if (expanded) tr(R.string.ui_collapse) else tr(R.string.ui_expand),
+                DisclosureChevron(expanded, WorkbenchIcons.ChevronRight, null,
                     MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Disclosure(expanded) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,9 +58,9 @@ import java.util.Locale
 
 @Composable fun PreferenceRow(title: String, icon: ImageVector, value: String? = null, description: String? = null, accent: WorkbenchAccent? = null, onClick: (() -> Unit)? = null,
     tint: androidx.compose.ui.graphics.Color? = null, descriptionColor: androidx.compose.ui.graphics.Color? = null,
-    descriptionMonospace: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
+    descriptionMonospace: Boolean = false, rowModifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     val iconTint = tint ?: accent?.let { accentColor(it) } ?: functionalIconColor(icon)
-    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = { onClick() }) else Modifier)
+    Row(Modifier.fillMaxWidth().then(rowModifier).then(if (onClick != null) Modifier.clickable(onClick = { onClick() }) else Modifier)
         .heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .10f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = iconTint)
@@ -83,35 +85,46 @@ import java.util.Locale
 @Composable fun SettingsScreen(theme: String, hostCount: Int, backgroundKeepAlive: Boolean, onBack: () -> Unit, onTheme: (String) -> Unit,
     onHosts: () -> Unit, onKeepAlive: (Boolean) -> Unit, onClearCache: ((() -> Unit) -> Unit), onExport: () -> Unit, onLegal: () -> Unit, snackbar: SnackbarHostState? = null) {
     var section by rememberSaveable { mutableStateOf<String?>(null) }
-    when (section) {
-        "appearance" -> AppearanceSettings(theme, onTheme, snackbar) { section = null }
-        "language" -> LanguageSettings(snackbar) { section = null }
-        "data" -> DataSettings(onClearCache, onExport, onLegal, snackbar) { section = null }
-        else -> ManagementPage(tr(R.string.ui_settings), onBack, snackbar = snackbar) { padding ->
-            LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item { SectionLabel(tr(R.string.ui_connection)) }
-                item {
-                    WorkbenchSurface(Modifier.padding(horizontal = 20.dp)) {
-                        PreferenceRow(tr(R.string.ui_servers), WorkbenchIcons.Dns, tr(R.string.ui_servers_189 , hostCount), description = tr(R.string.ui_ssh_connections_keys_and_jump_hosts), onClick = onHosts)
-                        GroupDivider()
-                        PreferenceRow(tr(R.string.ui_keep_connected_in_background), WorkbenchIcons.Lan,
-                            trailing = { Switch(checked = backgroundKeepAlive, onCheckedChange = onKeepAlive) })
+    AnimatedContent(
+        targetState = section,
+        transitionSpec = { sharedAxisX(forward = targetState != null) },
+        label = "settings-section",
+    ) { current ->
+        when (current) {
+            "appearance" -> AppearanceSettings(theme, onTheme, snackbar) { section = null }
+            "language" -> LanguageSettings(snackbar) { section = null }
+            "data" -> DataSettings(onClearCache, onExport, onLegal, snackbar) { section = null }
+            else -> ManagementPage(tr(R.string.ui_settings), onBack, snackbar = snackbar) { padding ->
+                LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item { SectionLabel(tr(R.string.ui_connection)) }
+                    item {
+                        WorkbenchSurface(Modifier.padding(horizontal = 20.dp)) {
+                            PreferenceRow(tr(R.string.ui_servers), WorkbenchIcons.Dns, trq(R.plurals.ui_servers_count, hostCount), description = tr(R.string.ui_ssh_connections_keys_and_jump_hosts), onClick = onHosts)
+                            GroupDivider()
+                            PreferenceRow(
+                                title = tr(R.string.ui_keep_connected_in_background),
+                                icon = WorkbenchIcons.Lan,
+                                description = tr(if (backgroundKeepAlive) R.string.ui_show_an_ongoing_notification_and_keep_ssh else R.string.ui_reconnect_when_needed_to_save_battery),
+                                rowModifier = Modifier.toggleable(value = backgroundKeepAlive, role = Role.Switch, onValueChange = onKeepAlive),
+                                trailing = { Switch(checked = backgroundKeepAlive, onCheckedChange = null) },
+                            )
+                        }
                     }
-                }
-                item { SectionLabel(tr(R.string.ui_application)) }
-                item {
-                    WorkbenchSurface(Modifier.padding(horizontal = 20.dp)) {
-                        PreferenceRow(tr(R.string.ui_appearance), WorkbenchIcons.SunMoon, when(theme) { "light" -> tr(R.string.ui_light); "dark" -> tr(R.string.ui_dark); else -> tr(R.string.ui_system_default) }, onClick = { section = "appearance" })
-                        GroupDivider()
-                        PreferenceRow(tr(R.string.ui_language), WorkbenchIcons.Language, languageLabel(), onClick = { section = "language" })
-                        GroupDivider()
-                        PreferenceRow(tr(R.string.ui_data_and_diagnostics), WorkbenchIcons.Database, description = tr(R.string.ui_cache_diagnostic_logs_and_licenses), onClick = { section = "data" })
+                    item { SectionLabel(tr(R.string.ui_application)) }
+                    item {
+                        WorkbenchSurface(Modifier.padding(horizontal = 20.dp)) {
+                            PreferenceRow(tr(R.string.ui_appearance), WorkbenchIcons.SunMoon, when(theme) { "light" -> tr(R.string.ui_light); "dark" -> tr(R.string.ui_dark); else -> tr(R.string.ui_system_default) }, onClick = { section = "appearance" })
+                            GroupDivider()
+                            PreferenceRow(tr(R.string.ui_language), WorkbenchIcons.Language, languageLabel(), onClick = { section = "language" })
+                            GroupDivider()
+                            PreferenceRow(tr(R.string.ui_data_and_diagnostics), WorkbenchIcons.Database, description = tr(R.string.ui_cache_diagnostic_logs_and_licenses), onClick = { section = "data" })
+                        }
                     }
-                }
-                item {
-                    Text("${tr(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    item {
+                        Text("${tr(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -206,7 +219,12 @@ private fun languageLabel(): String = when (AppCompatDelegate.getApplicationLoca
     }
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text(tr(R.string.ui_clear_local_session_cache)) },
         text = { Text(tr(R.string.ui_drafts_connections_and_remote_sessions_are_kept)) },
-        confirmButton = { TextButton(onClick = { clear = false; onClearCache { usageRefresh++ } }) { Text(tr(R.string.ui_clear_cache)) } },
+        confirmButton = {
+            TextButton(
+                onClick = { clear = false; onClearCache { usageRefresh++ } },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(tr(R.string.ui_clear_cache)) }
+        },
         dismissButton = { TextButton(onClick = { clear = false }) { Text(tr(R.string.ui_cancel)) } })
 }
 
@@ -256,28 +274,26 @@ private data class StorageSegment(val label: String, val detail: String, val byt
     }
 }
 
-private fun formatStorageBytes(bytes: Long): String {
-    if (bytes < 1024) return "${bytes} B"
-    val value = bytes.toDouble()
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var index = -1
-    var scaled = value
-    while (scaled >= 1024 && index < units.lastIndex) {
-        scaled /= 1024
-        index++
-    }
-    return String.format(Locale.getDefault(), "%.1f %s", scaled, units[index])
-}
+private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
 
 @Composable fun HostsScreen(profiles: List<HostProfile>, workspaces: Map<String, HostWorkspace>, onBack: () -> Unit,
     onOpen: (HostProfile) -> Unit, onAdd: () -> Unit, snackbar: SnackbarHostState? = null) {
     ManagementPage(tr(R.string.ui_servers), onBack, snackbar = snackbar, bottom = {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.End) {
+        if (profiles.isNotEmpty()) Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.End) {
             Button(onClick = onAdd, modifier = Modifier.heightIn(min = 48.dp)) { Icon(WorkbenchIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(tr(R.string.ui_add_server)) }
         }
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
-            if (profiles.isEmpty()) item { Text(tr(R.string.ui_add_an_ssh_connection_to_access_projects), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (profiles.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                EmptyPanel(
+                    WorkbenchIcons.Dns,
+                    tr(R.string.ui_servers),
+                    tr(R.string.ui_add_an_ssh_connection_to_access_projects),
+                    tr(R.string.ui_add_server),
+                    onAdd,
+                )
+            }
+        } else LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
             items(profiles, key = { it.id }) { profile ->
                 val connection = workspaces[profile.id]?.connection ?: ConnectionStatus.OFFLINE
                 WorkbenchSurface(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), onClick = { onOpen(profile) }) {
@@ -309,15 +325,25 @@ private fun formatStorageBytes(bytes: Long): String {
 
 @Composable fun HostDetailsScreen(profile: HostProfile, workspace: HostWorkspace, onBack: () -> Unit, onEdit: () -> Unit,
     onConnect: () -> Unit, onDisconnect: () -> Unit, snackbar: SnackbarHostState? = null,
+    onOpenProjects: (() -> Unit)? = null,
     onEditSection: (HostEditorSection) -> Unit = { onEdit() }) {
     val connected = workspace.connection == ConnectionStatus.ONLINE
     var showEnvironment by rememberSaveable(profile.id) { mutableStateOf(false) }
-    LaunchedEffect(connected) { if (!connected) showEnvironment = false }
+    var confirmDisconnect by rememberSaveable(profile.id) { mutableStateOf(false) }
+    val requestDisconnect = {
+        if (connected && workspace.terminals.isNotEmpty()) confirmDisconnect = true else onDisconnect()
+    }
+    LaunchedEffect(connected) { if (!connected) { showEnvironment = false; confirmDisconnect = false } }
     ManagementPage(profile.name, onBack, snackbar = snackbar, actions = {
-        HostConnectionButton(workspace, onConnect, onDisconnect)
+        HostConnectionButton(workspace, onConnect, requestDisconnect)
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (onOpenProjects != null) item {
+                FilledTonalButton(onClick = onOpenProjects, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(tr(R.string.ui_open_projects))
+                }
+            }
             workspace.error?.let { error -> item {
                 Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             } }
@@ -327,7 +353,7 @@ private fun formatStorageBytes(bytes: Long): String {
                         .filter(String::isNotBlank).joinToString(" · "), onClick = onEdit)
                 ServerSettingRow(tr(R.string.ui_authentication), WorkbenchIcons.Key, authenticationSummary(profile.endpoint, null)) { onEditSection(HostEditorSection.AUTH) }
                 ServerSettingRow(tr(R.string.ui_jump_hosts), WorkbenchIcons.Route,
-                    if (profile.jumps.isEmpty()) null else tr(R.string.ui_hops, profile.jumps.size)) { onEditSection(HostEditorSection.JUMPS) }
+                    if (profile.jumps.isEmpty()) null else trq(R.plurals.ui_hops_count, profile.jumps.size)) { onEditSection(HostEditorSection.JUMPS) }
                 ServerSettingRow(tr(R.string.ui_remote_codex), WorkbenchIcons.Terminal,
                     if (profile.codexPath == "codex" && profile.defaultCwd.isBlank() && profile.socketPath.isBlank()) null else tr(R.string.ui_custom_configuration)) { onEditSection(HostEditorSection.REMOTE) }
             }
@@ -336,6 +362,18 @@ private fun formatStorageBytes(bytes: Long): String {
             }
         }
     }
+    if (confirmDisconnect) AlertDialog(
+        onDismissRequest = { confirmDisconnect = false },
+        title = { Text(tr(R.string.ui_disconnect_confirm_title)) },
+        text = { Text(tr(R.string.ui_disconnect_confirm_body)) },
+        confirmButton = {
+            TextButton(
+                onClick = { confirmDisconnect = false; onDisconnect() },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(tr(R.string.ui_disconnect)) }
+        },
+        dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(tr(R.string.ui_cancel)) } },
+    )
     if (showEnvironment && connected) AlertDialog(onDismissRequest = { showEnvironment = false },
         title = { Text(tr(R.string.ui_remote_environment)) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
