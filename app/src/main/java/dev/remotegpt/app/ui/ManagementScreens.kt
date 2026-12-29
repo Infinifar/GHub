@@ -31,6 +31,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -392,22 +393,39 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
     if (showEnvironment && connected) AlertDialog(onDismissRequest = { showEnvironment = false },
         title = { Text(tr(R.string.ui_remote_environment)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(workspace.account.ifBlank { tr(R.string.ui_available_after_connecting) },
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Text(tr(R.string.ui_app_server) + " · " + workspace.serverVersion.ifBlank { tr(R.string.ui_not_loaded) },
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                RemoteAccountDetails(workspace)
                 AccountRateLimitCards(workspace.accountRateLimits, workspace.loadingAccountRateLimits)
             }
         }, confirmButton = { TextButton(onClick = { showEnvironment = false }) { Text(tr(R.string.ui_close)) } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun RemoteAccountDetails(workspace: HostWorkspace) {
+    val colors = MaterialTheme.colorScheme
+    val planType = workspace.accountPlanType ?: workspace.accountRateLimits?.planType
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(workspace.account.ifBlank { tr(R.string.ui_available_after_connecting) },
+                Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            if (planType == "pro" || planType == "prolite" || planType == "promax") {
+                Surface(Modifier.align(Alignment.CenterVertically), shape = CircleShape,
+                    color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                    Text(tr(R.string.ui_codex_pro_plan), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Text(tr(R.string.ui_app_server) + " · " + workspace.serverVersion.ifBlank { tr(R.string.ui_not_loaded) },
+            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    }
+}
+
 @Composable private fun AccountRateLimitCards(limits: AccountRateLimits?, loading: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr(R.string.ui_codex_usage_limits), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-        if (loading || limits == null) {
+        Text(tr(R.string.ui_codex_usage_limits), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+        if (loading || limits == null || (limits.primary == null && limits.secondary == null)) {
             RateLimitSurface {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -418,6 +436,22 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
         } else {
             RateLimitWindowCard(limits.primary, tr(R.string.ui_primary_usage_window))
             RateLimitWindowCard(limits.secondary, tr(R.string.ui_secondary_usage_window))
+        }
+    }
+    if (!loading && limits != null && limits.additionalBuckets.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(R.string.ui_independent_model_limits), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+            limits.additionalBuckets.forEach { bucket ->
+                RateLimitSurface {
+                    Text(bucket.name ?: bucket.id, style = MaterialTheme.typography.titleSmall)
+                    bucket.primary?.let { RateLimitWindowDetails(it, tr(R.string.ui_primary_usage_window)) }
+                    bucket.secondary?.let {
+                        if (bucket.primary != null) HorizontalDivider(color = colors.outlineVariant)
+                        RateLimitWindowDetails(it, tr(R.string.ui_secondary_usage_window))
+                    }
+                }
+            }
         }
     }
 }
@@ -431,17 +465,19 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun RateLimitWindowCard(window: RateLimitWindow?, defaultTitle: String) {
-    val colors = MaterialTheme.colorScheme
-    if (window == null) {
-        RateLimitSurface {
+    RateLimitSurface {
+        if (window == null) {
             Text(defaultTitle, style = MaterialTheme.typography.titleSmall)
             Text(tr(R.string.ui_usage_limits_unavailable),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        return
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        } else RateLimitWindowDetails(window, defaultTitle)
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun RateLimitWindowDetails(window: RateLimitWindow, defaultTitle: String) {
+    val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val percent = NumberFormat.getPercentInstance(locale)
     val duration = window.durationMinutes?.let { minutes ->
@@ -456,24 +492,22 @@ private fun formatStorageBytes(bytes: Long): String = formatByteSize(bytes)
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(it * 1000))
     }
     val progress = (window.usedPercent / 100f).coerceIn(0f, 1f)
-    RateLimitSurface {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(duration ?: defaultTitle, Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
-                style = MaterialTheme.typography.titleSmall)
-            Text(tr(R.string.ui_usage_window_used, percent.format(window.usedPercent / 100.0)),
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
-        }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-            .background(colors.outline.copy(alpha = .25f)).progressSemantics(progress)) {
-            if (progress > 0f) Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(colors.primary))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(tr(R.string.ui_usage_window_remaining, percent.format((100 - window.usedPercent).coerceAtLeast(0) / 100.0)),
-                style = MaterialTheme.typography.labelMedium)
-            Text(reset?.let { tr(R.string.ui_usage_window_reset, it) } ?: tr(R.string.ui_usage_window_reset_unavailable),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(duration ?: defaultTitle, Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
+            style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.ui_usage_window_used, percent.format(window.usedPercent / 100.0)),
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
+    }
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+        .background(colors.outline.copy(alpha = .25f)).progressSemantics(progress)) {
+        if (progress > 0f) Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(colors.primary))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr(R.string.ui_usage_window_remaining, percent.format((100 - window.usedPercent).coerceAtLeast(0) / 100.0)),
+            style = MaterialTheme.typography.labelMedium)
+        Text(reset?.let { tr(R.string.ui_usage_window_reset, it) } ?: tr(R.string.ui_usage_window_reset_unavailable),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 

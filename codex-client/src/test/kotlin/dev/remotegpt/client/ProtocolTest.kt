@@ -117,7 +117,7 @@ class ProtocolTest {
         rpc.close()
     }
 
-    @Test fun `Pro account rate limits prefer the Codex bucket and keep its two windows`() = runTest {
+    @Test fun `Pro account rate limits prefer the Codex bucket and keep independent limits separate`() = runTest {
         val transport = FixtureTransport()
         val rpc = RpcClient(transport)
         rpc.connect()
@@ -129,7 +129,10 @@ class ProtocolTest {
             {
               "rateLimits": {"planType": "pro", "primary": {"usedPercent": 90}},
               "rateLimitsByLimitId": {
-                "example-model": {"planType": "pro", "primary": {"usedPercent": 85}},
+                "example-model": {
+                  "limitId": "example-model", "limitName": " Example model ",
+                  "planType": "pro", "primary": {"usedPercent": 85}
+                },
                 "codex": {
                   "planType": "pro",
                   "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1790000000},
@@ -139,7 +142,10 @@ class ProtocolTest {
             }
         """).jsonObject)
         assertEquals(
-            AccountRateLimits(RateLimitWindow(25, 300, 1790000000), RateLimitWindow(0, 10080, null)),
+            AccountRateLimits(RateLimitWindow(25, 300, 1790000000), RateLimitWindow(0, 10080, null),
+                planType = "pro", additionalBuckets = listOf(
+                    AccountRateLimitBucket("example-model", "Example model", RateLimitWindow(85, null, null), null),
+                )),
             reading.await(),
         )
         rpc.close()
@@ -151,8 +157,44 @@ class ProtocolTest {
         assertEquals(AccountRateLimits(null, RateLimitWindow(50, null, null)),
             parse("""{"rateLimits":{"primary":null,"secondary":{"usedPercent":50}}}"""))
         assertNull(parse("""{"rateLimits":{"primary":{"windowDurationMins":300}}}"""))
-        assertNull(parse("""{"rateLimits":{"limitId":"another-meter","primary":{"usedPercent":25}}}"""))
+        assertEquals(AccountRateLimits(null, null, additionalBuckets = listOf(
+            AccountRateLimitBucket("another-meter", null, RateLimitWindow(25, null, null), null),
+        )), parse("""{"rateLimits":{"limitId":"another-meter","primary":{"usedPercent":25}}}"""))
+        assertNull(parse("""{"rateLimits":{"limitId":true,"primary":{"usedPercent":25}}}"""))
         assertNull(parse("""{"rateLimits":null,"rateLimitsByLimitId":null}"""))
+    }
+
+    @Test fun `independent-only quotas tolerate missing labels and deduplicate the legacy mirror and aliases`() {
+        val limits = assertNotNull(parseAccountRateLimits(wireJson.parseToJsonElement("""
+            {
+              "rateLimits": {"limitId": "example-model", "planType": "promax", "primary": {"usedPercent": 99}},
+              "rateLimitsByLimitId": {
+                "codex": {"limitId": "third-meter", "primary": {"usedPercent": 5}},
+                "example-alias": {"limitId": "example-model", "primary": {"usedPercent": 22}},
+                "example-model": {"limitName": "  ", "primary": {"usedPercent": 0, "resetsAt": 0}},
+                "invalid": {"limitName": "Invalid", "primary": {"usedPercent": -1}},
+                "invalid-type": "unavailable"
+              }
+            }
+        """).jsonObject))
+
+        assertNull(limits.primary)
+        assertNull(limits.secondary)
+        assertEquals("promax", limits.planType)
+        assertEquals(listOf(
+            AccountRateLimitBucket("example-model", null, RateLimitWindow(0, null, null), null),
+            AccountRateLimitBucket("third-meter", null, RateLimitWindow(5, null, null), null),
+        ), limits.additionalBuckets)
+    }
+
+    @Test fun `quota plan metadata remains available without usage windows`() {
+        fun parsePlan(plan: String) = parseAccountRateLimits(wireJson.parseToJsonElement(
+            """{"rateLimits":{"planType":"$plan"},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":null}}}}""",
+        ).jsonObject)
+
+        assertEquals(AccountRateLimits(null, null, planType = "prolite"), parsePlan("prolite"))
+        assertEquals(AccountRateLimits(null, null, planType = "future_plan"), parsePlan("future_plan"))
+        assertNull(parsePlan("unknown"))
     }
 
     @Test fun `traffic sizes match UTF8 without exposing message contents`() = runTest {

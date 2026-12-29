@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.remotegpt.app.ui.HostDetailsScreen
 import dev.remotegpt.app.ui.WorkbenchTheme
+import dev.remotegpt.client.AccountRateLimitBucket
 import dev.remotegpt.client.AccountRateLimits
 import dev.remotegpt.client.HostProfile
 import dev.remotegpt.client.RateLimitWindow
@@ -67,8 +68,12 @@ class HostDetailsDeviceTest {
                 if (profile.id == development.id) updateDevelopment { it.copy(loadingAccountRateLimits = true) }
             })
         } }
+        val proLabel = tr(R.string.ui_codex_pro_plan)
+        val modelsLabel = tr(R.string.ui_independent_model_limits)
         openEnvironment()
         visibleQuota(tr(R.string.ui_loading_usage_limits))
+        compose.onNodeWithText(proLabel).assertDoesNotExist()
+        compose.onNodeWithText(modelsLabel).assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(listOf(development.id), opened)
             updateDevelopment { it.copy(loadingAccountRateLimits = false) }
@@ -76,9 +81,12 @@ class HostDetailsDeviceTest {
         visibleQuota(tr(R.string.ui_usage_limits_unavailable))
         val primaryReset = 1790000000L
         val secondaryReset = 1790500000L
+        val modelName = "Example model"
+        val modelQuota = AccountRateLimitBucket("example-model", modelName, RateLimitWindow(48, 1_440, primaryReset + 3_600), null)
         compose.runOnIdle {
             updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(
-                RateLimitWindow(25, 300, primaryReset), RateLimitWindow(62, 10_080, secondaryReset))) }
+                RateLimitWindow(25, 300, primaryReset), RateLimitWindow(62, 10_080, secondaryReset),
+                planType = "pro", additionalBuckets = listOf(modelQuota))) }
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
@@ -89,6 +97,8 @@ class HostDetailsDeviceTest {
             ProgressBarRangeInfo(value, 0f..1f))
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
         val duration = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
+        visibleQuota(proLabel)
+        visibleQuota(tr(R.string.ui_codex_usage_limits))
         visibleQuota(duration.format(Measure(5, MeasureUnit.HOUR)))
         visibleQuota(duration.format(Measure(7, MeasureUnit.DAY)))
         visibleQuota("developer@example.com")
@@ -100,6 +110,11 @@ class HostDetailsDeviceTest {
         visibleQuota(compose.onNode(progress(.62f)))
         visibleQuota(tr(R.string.ui_usage_window_reset, date.format(Date(primaryReset * 1000))))
         visibleQuota(tr(R.string.ui_usage_window_reset, date.format(Date(secondaryReset * 1000))))
+        visibleQuota(modelsLabel)
+        visibleQuota(modelName)
+        visibleQuota(used(.48))
+        visibleQuota(remaining(.52))
+        visibleQuota(compose.onNode(progress(.48f)))
         compose.onNodeWithText(tr(R.string.ui_close)).assertIsDisplayed()
         compose.onNodeWithText(tr(R.string.ui_usage_limits_unavailable)).assertDoesNotExist()
         if (arguments.getString("captureScreenshot") == "true") {
@@ -115,17 +130,31 @@ class HostDetailsDeviceTest {
         }
 
         compose.runOnIdle {
-            updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(
+            updateDevelopment { it.copy(accountPlanType = "pro", accountRateLimits = AccountRateLimits(
                 RateLimitWindow(0, 300, primaryReset), RateLimitWindow(62, 10_080, secondaryReset))) }
         }
+        visibleQuota(proLabel)
+        compose.onNodeWithText(modelsLabel).assertDoesNotExist()
         visibleQuota(used(0.0))
         visibleQuota(remaining(1.0))
         visibleQuota(compose.onNode(progress(0f)))
+
+        compose.runOnIdle {
+            updateDevelopment { it.copy(accountRateLimits = AccountRateLimits(null, null,
+                additionalBuckets = listOf(modelQuota.copy(name = null)))) }
+        }
+        visibleQuota(tr(R.string.ui_usage_limits_unavailable))
+        visibleQuota(modelsLabel)
+        visibleQuota("example-model")
+        visibleQuota(used(.48))
+        compose.onNode(progress(.62f)).assertDoesNotExist()
 
         compose.runOnIdle { profile = staging }
         compose.onNodeWithText(tr(R.string.ui_codex_usage_limits)).assertDoesNotExist()
         openEnvironment()
         visibleQuota("staging@example.com")
+        compose.onNodeWithText(proLabel).assertDoesNotExist()
+        compose.onNodeWithText(modelsLabel).assertDoesNotExist()
         visibleQuota(used(.8))
         visibleQuota(remaining(.2))
         visibleQuota(compose.onNode(progress(.8f)))
